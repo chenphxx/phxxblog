@@ -179,19 +179,51 @@ defineExpose({ refresh: loadTrend })
                     :clearable="true"
                 />
                 <span v-else class="muted range-hint">月/年粒度使用固定窗口, 不支持自定义区间</span>
-                <el-radio-group v-model="chartType" size="small" aria-label="图表类型">
-                    <el-radio-button value="line"
-                        ><el-icon><TrendCharts /></el-icon
-                    ></el-radio-button>
-                    <el-radio-button value="bar"
-                        ><el-icon><Histogram /></el-icon
-                    ></el-radio-button>
-                </el-radio-group>
-                <el-radio-group v-model="granularity" size="small" aria-label="统计粒度">
-                    <el-radio-button value="day">日</el-radio-button>
-                    <el-radio-button value="month">月</el-radio-button>
-                    <el-radio-button value="year">年</el-radio-button>
-                </el-radio-group>
+                <div class="admin-button-group" role="group" aria-label="图表类型">
+                    <el-button
+                        size="small"
+                        :type="chartType === 'line' ? 'primary' : undefined"
+                        :aria-pressed="chartType === 'line'"
+                        aria-label="折线图"
+                        title="折线图"
+                        @click="chartType = 'line'"
+                    >
+                        <el-icon><TrendCharts /></el-icon>
+                    </el-button>
+                    <el-button
+                        size="small"
+                        :type="chartType === 'bar' ? 'primary' : undefined"
+                        :aria-pressed="chartType === 'bar'"
+                        aria-label="柱状图"
+                        title="柱状图"
+                        @click="chartType = 'bar'"
+                    >
+                        <el-icon><Histogram /></el-icon>
+                    </el-button>
+                </div>
+                <div class="admin-button-group" role="group" aria-label="统计粒度">
+                    <el-button
+                        size="small"
+                        :type="granularity === 'day' ? 'primary' : undefined"
+                        :aria-pressed="granularity === 'day'"
+                        @click="granularity = 'day'"
+                        >日</el-button
+                    >
+                    <el-button
+                        size="small"
+                        :type="granularity === 'month' ? 'primary' : undefined"
+                        :aria-pressed="granularity === 'month'"
+                        @click="granularity = 'month'"
+                        >月</el-button
+                    >
+                    <el-button
+                        size="small"
+                        :type="granularity === 'year' ? 'primary' : undefined"
+                        :aria-pressed="granularity === 'year'"
+                        @click="granularity = 'year'"
+                        >年</el-button
+                    >
+                </div>
             </div>
         </div>
 

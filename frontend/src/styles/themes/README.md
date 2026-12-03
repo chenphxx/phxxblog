@@ -109,6 +109,8 @@ stores/theme.ts
 
 后台视觉层采用 shadcn/ui dashboard 的结构规范: 固定侧栏, 细边框卡片, 轻阴影, 7px 控件圆角与 10px 卡片圆角 页面标题统一由 `components/admin/AdminPageHeader.vue` 承载, 表格, 表单, 弹窗, 分页与移动端侧栏在 `admin.css` 中集中维护 
 
+工具条, 筛选按钮, 按钮式切换控件与行操作共用统一的高度与间距令牌 `--admin-control-height` / `--admin-control-gap` 所有筛选和切换组统一使用 `el-button` 实现 页面只组合 `admin-toolbar`, `admin-button-group`, `admin-page-actions`, `batch-bar` 与 `op-row` 等容器类, 不再单独覆盖 Element Plus 的按钮外边距或筛选控件外观
+
 修改后台颜色时优先使用 `--admin-canvas`, `--admin-surface`, `--admin-border` 等语义令牌, 不要在页面组件里写死后台专属色值 
 
 ## 改配色 / 改结构

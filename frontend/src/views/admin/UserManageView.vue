@@ -160,9 +160,9 @@ async function resetPassword()
                 <el-table-column prop="email" label="邮箱" min-width="180" />
                 <el-table-column label="角色" width="180">
                     <template #default="{ row }">
-                        <el-tag v-for="code in row.role_codes" :key="code" size="small" style="margin-right: 4px">
-                            {{ code }}
-                        </el-tag>
+                        <div class="tag-list">
+                            <el-tag v-for="code in row.role_codes" :key="code" size="small">{{ code }}</el-tag>
+                        </div>
                     </template>
                 </el-table-column>
                 <el-table-column label="状态" width="80">
@@ -244,18 +244,3 @@ async function resetPassword()
         </el-dialog>
     </div>
 </template>
-
-<style scoped>
-.op-row
-{
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: nowrap;
-    white-space: nowrap;
-}
-.op-row .el-button
-{
-    margin-left: 0;
-}
-</style>

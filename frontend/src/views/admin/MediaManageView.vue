@@ -180,10 +180,8 @@ onBeforeUnmount(() =>
             <div class="admin-toolbar-filters">
                 <el-select
                     v-model="typeFilter"
-                    size="small"
                     placeholder="按类型筛选"
                     clearable
-                    style="width: 150px"
                     @change="reset()"
                 >
                     <el-option label="图片" value="image" />
@@ -193,8 +191,8 @@ onBeforeUnmount(() =>
                 </el-select>
             </div>
             <div class="admin-toolbar-actions">
-                <el-button size="small" @click="selectAll">全选</el-button>
-                <el-button size="small" @click="invertSelect">反选</el-button>
+                <el-button @click="selectAll">全选</el-button>
+                <el-button @click="invertSelect">反选</el-button>
                 <el-button :disabled="!selected.length" @click="downloadSelected"
                     >下载选中({{ selected.length }})</el-button
                 >
@@ -235,8 +233,8 @@ onBeforeUnmount(() =>
                     <div v-else class="file-placeholder">{{ media.type === 'audio' ? '🎵' : '📄' }}</div>
                 </div>
                 <div class="media-name" :title="media.original_name">{{ media.original_name }}</div>
-                <div class="muted" style="font-size: 12px">{{ formatFileSize(media.size) }} · {{ media.type }}</div>
-                <div class="media-actions" @click.stop>
+                <div class="muted">{{ formatFileSize(media.size) }} · {{ media.type }}</div>
+                <div class="media-actions op-row" @click.stop>
                     <el-button size="small" @click="copyUrl(media)">复制URL</el-button>
                     <el-button size="small" @click="downloadMedia(media)">下载</el-button>
                     <el-button size="small" type="danger" @click="removeMedia(media)">删除</el-button>
@@ -343,19 +341,5 @@ onBeforeUnmount(() =>
 {
     margin-top: auto;
     padding-top: 8px;
-    display: flex;
-    gap: 6px;
-    flex-wrap: nowrap;
-    white-space: nowrap;
-}
-.media-actions .el-button
-{
-    padding: 3px 8px;
-    font-size: 12px;
-    margin-left: 0;
-}
-.media-actions .el-button + .el-button
-{
-    margin-left: 0;
 }
 </style>

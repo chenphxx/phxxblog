@@ -111,7 +111,7 @@ async function batchRemove()
         <AdminPageHeader title="评论管理" />
 
         <div class="admin-toolbar">
-            <div class="admin-toolbar-filters" role="group" aria-label="按评论状态筛选">
+            <div class="admin-button-group admin-toolbar-filters" role="group" aria-label="按评论状态筛选">
                 <el-button
                     :type="statusFilter === undefined ? 'primary' : undefined"
                     :aria-pressed="statusFilter === undefined"
@@ -242,17 +242,5 @@ async function batchRemove()
 {
     color: var(--primary);
     text-decoration: underline;
-}
-.op-row
-{
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: nowrap;
-    white-space: nowrap;
-}
-.op-row .el-button
-{
-    margin-left: 0;
 }
 </style>

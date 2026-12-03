@@ -159,20 +159,21 @@ onMounted(load)
                     </div>
 
                     <div class="module-controls">
-                        <el-radio-group
+                        <div
                             v-if="visibilityEditable(item)"
-                            :model-value="draftVisibility[item.id]"
-                            size="small"
+                            class="admin-button-group"
+                            role="group"
                             aria-label="可见范围"
-                            @update:model-value="
-                                (value: string | number | boolean | undefined) =>
-                                    (draftVisibility[item.id] = String(value))
-                            "
                         >
-                            <el-radio-button v-for="(label, value) in visibilities" :key="value" :value="value">
-                                {{ label }}
-                            </el-radio-button>
-                        </el-radio-group>
+                            <el-button
+                                v-for="(label, value) in visibilities"
+                                :key="value"
+                                :type="draftVisibility[item.id] === value ? 'primary' : undefined"
+                                :aria-pressed="draftVisibility[item.id] === value"
+                                @click="draftVisibility[item.id] = value"
+                                >{{ label }}</el-button
+                            >
+                        </div>
                         <el-tooltip v-else :content="visibilityFixedHint(item)" placement="top">
                             <span class="muted module-visibility-fixed">
                                 {{ visibilities[item.visibility] || item.visibility }}

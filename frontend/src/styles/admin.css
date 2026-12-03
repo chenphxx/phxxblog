@@ -3,7 +3,7 @@
  * ------------------------------------------------------------
  * 视觉基线参考 shadcn/ui 的 dashboard 规范:
  *   - 中性画布 + 细边框 + 轻阴影, 不使用厚重浮层
- *   - 8-12px 的紧凑圆角, 统一的控件高度与信息密度
+ *   - 7px 控件, 10px 卡片与 14px 浮层圆角, 统一的控件高度与信息密度
  *   - 页面标题、筛选、内容卡片使用固定节奏
  *   - 品牌色只用于焦点、选中态和少量关键操作
  *
@@ -23,6 +23,10 @@
     --admin-radius-sm: 7px;
     --admin-radius: 10px;
     --admin-radius-lg: 14px;
+    --admin-control-height-sm: 30px;
+    --admin-control-height: 34px;
+    --admin-control-height-lg: 38px;
+    --admin-control-gap: var(--space-2);
     --admin-canvas: color-mix(in srgb, var(--bg) 84%, var(--card-bg) 16%);
     --admin-surface: var(--card-bg);
     --admin-surface-muted: color-mix(in srgb, var(--code-bg) 62%, var(--card-bg));
@@ -68,9 +72,9 @@
     --el-fill-color-blank: var(--admin-surface);
     --el-mask-color: color-mix(in srgb, var(--text) 38%, transparent);
     --el-font-size-base: 14px;
-    --el-component-size: 34px;
-    --el-component-size-small: 30px;
-    --el-component-size-large: 38px;
+    --el-component-size: var(--admin-control-height);
+    --el-component-size-small: var(--admin-control-height-sm);
+    --el-component-size-large: var(--admin-control-height-lg);
 }
 
 html:root
@@ -549,7 +553,7 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
     display: flex;
     flex: 0 0 auto;
     align-items: center;
-    gap: 8px;
+    gap: var(--admin-control-gap);
 }
 
 /* 兼容尚未迁移到 AdminPageHeader 的页面 */
@@ -620,12 +624,14 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
     -webkit-backdrop-filter: blur(12px);
 }
 
+/* 筛选与切换组统一使用 el-button, 与文章管理的实现保持一致 */
+.admin-button-group,
 .admin-toolbar-filters,
 .admin-toolbar-actions
 {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--admin-control-gap);
     flex-wrap: wrap;
 }
 
@@ -649,7 +655,7 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
 {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--admin-control-gap);
     flex-wrap: wrap;
     padding: 8px 10px;
     border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--admin-border));
@@ -750,7 +756,7 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
 {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: var(--admin-control-gap);
     flex-wrap: nowrap;
     white-space: nowrap;
 }
@@ -765,7 +771,7 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
 .login-page .el-button,
 .el-message-box .el-button
 {
-    min-height: 34px;
+    min-height: var(--admin-control-height);
     gap: 6px;
     padding: 5px 12px;
     border-radius: var(--admin-radius-sm);
@@ -775,10 +781,18 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
     box-shadow: none;
 }
 
+/* 主题层的 .el-button:not(...):not(...) 特异性更高, 这里显式收回后台的 7px 圆角 */
+.admin-shell .el-button:not(.is-circle):not(.is-round),
+.login-page .el-button:not(.is-circle):not(.is-round),
+.el-message-box .el-button:not(.is-circle):not(.is-round)
+{
+    border-radius: var(--admin-radius-sm);
+}
+
 .admin-shell .el-button--small,
 .login-page .el-button--small
 {
-    min-height: 30px;
+    min-height: var(--admin-control-height-sm);
     padding: 4px 10px;
     font-size: 12px;
 }
@@ -786,7 +800,7 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
 .admin-shell .el-button--large,
 .login-page .el-button--large
 {
-    min-height: 38px;
+    min-height: var(--admin-control-height-lg);
     padding: 7px 16px;
     font-size: 13px;
 }
@@ -851,6 +865,20 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
     color: color-mix(in srgb, var(--muted) 58%, transparent);
 }
 
+/*
+ * 以下容器都自行控制间距, 统一清掉 Element Plus 给相邻按钮追加的左外边距,
+ * 避免出现 "容器 gap + 组件 margin" 的叠加间距
+ */
+.admin-shell .admin-page-actions > .el-button + .el-button,
+.admin-button-group > .el-button + .el-button,
+.admin-shell .admin-toolbar-filters > .el-button + .el-button,
+.admin-shell .admin-toolbar-actions > .el-button + .el-button,
+.admin-shell .batch-bar > .el-button + .el-button,
+.admin-shell .op-row > .el-button + .el-button
+{
+    margin-left: 0;
+}
+
 .admin-shell .el-input__wrapper,
 .admin-shell .el-select__wrapper,
 .admin-shell .el-textarea__inner,
@@ -911,42 +939,6 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
     font-size: 12.5px;
     font-weight: 550;
     line-height: 1.4;
-}
-
-.admin-shell .el-radio-group
-{
-    padding: 3px;
-    gap: 2px;
-    border: 1px solid var(--admin-border);
-    border-radius: var(--admin-radius-sm);
-    background: var(--admin-surface-muted);
-}
-
-html:root .admin-shell .el-radio-group .el-radio-button__inner
-{
-    min-height: 28px;
-    padding: 5px 10px;
-    border: 0 !important;
-    border-radius: 5px !important;
-    background: transparent !important;
-    box-shadow: none !important;
-    color: var(--muted);
-    font-size: 12px;
-}
-
-html:root .admin-shell .el-radio-group .el-radio-button__inner:hover
-{
-    color: var(--text);
-}
-
-html:root .admin-shell .el-radio-group .el-radio-button.is-active .el-radio-button__inner,
-html:root .admin-shell .el-radio-group .el-radio-button__original-radio:checked + .el-radio-button__inner
-{
-    border-color: transparent !important;
-    background: var(--admin-surface) !important;
-    color: var(--text) !important;
-    font-weight: 600;
-    box-shadow: var(--admin-shadow) !important;
 }
 
 .admin-shell .el-switch
@@ -1119,7 +1111,16 @@ html:root .admin-shell .el-radio-group .el-radio-button__original-radio:checked 
 
 .el-dialog__footer
 {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--admin-control-gap);
     padding: 12px 20px 18px;
+}
+
+.el-dialog__footer .el-button + .el-button
+{
+    margin-left: 0;
 }
 
 .el-message-box__content
@@ -1433,6 +1434,14 @@ html:root .admin-shell .el-radio-group .el-radio-button__original-radio:checked 
 .admin-main .muted
 {
     font-size: 12px;
+}
+
+.admin-main .tag-list
+{
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-1);
 }
 
 .admin-main .chip

@@ -92,9 +92,9 @@ onMounted(async () =>
                 <el-descriptions-item label="昵称">{{ auth.user?.nickname }}</el-descriptions-item>
                 <el-descriptions-item label="邮箱">{{ auth.user?.email }}</el-descriptions-item>
                 <el-descriptions-item label="角色">
-                    <el-tag v-for="code in auth.user?.role_codes" :key="code" size="small" style="margin-right: 4px">
-                        {{ code }}
-                    </el-tag>
+                    <div class="tag-list">
+                        <el-tag v-for="code in auth.user?.role_codes" :key="code" size="small">{{ code }}</el-tag>
+                    </div>
                 </el-descriptions-item>
                 <el-descriptions-item label="注册时间">{{ auth.user?.created_at.slice(0, 10) }}</el-descriptions-item>
             </el-descriptions>

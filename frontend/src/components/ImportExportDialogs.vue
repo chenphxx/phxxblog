@@ -68,10 +68,20 @@ const io = props.io
     <el-dialog v-model="io.exportDialog" :title="exportTitle" width="460px">
         <el-form label-position="top">
             <el-form-item label="导出格式">
-                <el-radio-group v-model="io.exportFmt">
-                    <el-radio value="markdown">Markdown(.md)</el-radio>
-                    <el-radio value="html">HTML(.html)</el-radio>
-                </el-radio-group>
+                <div class="admin-button-group" role="group" aria-label="导出格式">
+                    <el-button
+                        :type="io.exportFmt === 'markdown' ? 'primary' : undefined"
+                        :aria-pressed="io.exportFmt === 'markdown'"
+                        @click="io.exportFmt = 'markdown'"
+                        >Markdown(.md)</el-button
+                    >
+                    <el-button
+                        :type="io.exportFmt === 'html' ? 'primary' : undefined"
+                        :aria-pressed="io.exportFmt === 'html'"
+                        @click="io.exportFmt = 'html'"
+                        >HTML(.html)</el-button
+                    >
+                </div>
             </el-form-item>
         </el-form>
         <p class="muted">{{ exportHint }}</p>
