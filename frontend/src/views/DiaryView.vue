@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Close } from '@element-plus/icons-vue'
 import { contributionsApi, diaryApi } from '@/api'
 import type { ContributionPoint, DiaryEntry } from '@/types'
 import MarkdownView from '@/components/MarkdownView.vue'
@@ -18,6 +19,8 @@ const loading = ref(true)
 const dialog = ref(false)
 const saving = ref(false)
 const editingId = ref<number | null>(null)
+const previewVisible = ref(false)
+const previewEntry = ref<DiaryEntry | null>(null)
 const form = ref({ content_md: '', entry_date: today() })
 const contributionYear = ref<number | null>(null)
 const modules = useModulesStore()
@@ -249,6 +252,39 @@ function openCreate()
     dialog.value = true
 }
 
+function openPreview(entry: DiaryEntry)
+{
+    previewEntry.value = entry
+    previewVisible.value = true
+}
+
+/**
+ * @brief 点击正文时打开放大预览
+ *
+ * 正文里的链接, 图片和按钮保留原有交互, 只有普通文字或空白区域才放大卡片
+ *
+ * @param event 正文区域的鼠标事件
+ * @param entry 当前日记
+ */
+function openPreviewFromContent(event: MouseEvent, entry: DiaryEntry)
+{
+    const target = event.target
+    if (target instanceof Element && target.closest('a, button, input, textarea, select, video, audio, iframe, img'))
+    {
+        return
+    }
+    openPreview(entry)
+}
+
+/** 从预览切换到编辑窗口 */
+function editPreview()
+{
+    const entry = previewEntry.value
+    if (!entry) return
+    previewVisible.value = false
+    void nextTick(() => openEdit(entry))
+}
+
 function openEdit(entry: DiaryEntry)
 {
     editingId.value = entry.id
@@ -291,6 +327,7 @@ async function remove(entry: DiaryEntry)
 {
     await ElMessageBox.confirm('确定删除这条日记吗?', '确认', { type: 'warning' })
     await diaryApi.remove(entry.id)
+    if (previewEntry.value?.id === entry.id) previewVisible.value = false
     ElMessage.success('删除成功')
     load()
 }
@@ -382,7 +419,17 @@ onBeforeUnmount(() =>
                                         </el-button>
                                     </div>
                                 </header>
-                                <div class="diary-content">
+                                <div
+                                    class="diary-content"
+                                    role="button"
+                                    tabindex="0"
+                                    aria-haspopup="dialog"
+                                    :aria-label="`放大阅读 ${entry.entry_date} 的日记`"
+                                    title="点击正文放大阅读"
+                                    @click="openPreviewFromContent($event, entry)"
+                                    @keydown.enter.self.prevent="openPreview(entry)"
+                                    @keydown.space.self.prevent="openPreview(entry)"
+                                >
                                     <MarkdownView :content="entry.content_md" eager-images />
                                 </div>
                             </article>
@@ -402,6 +449,52 @@ onBeforeUnmount(() =>
             dup-hint="重复依据为日记正文(忽略空白与图片地址差异)。可跳过重复内容, 也可全部导入。"
             export-hint="导出全部日记为 zip 压缩包, 正文引用的图片会一并打包, 并自动改写为相对路径。"
         />
+
+        <!-- 日记放大预览 -->
+        <el-dialog
+            v-model="previewVisible"
+            class="diary-preview-dialog"
+            modal-class="diary-preview-modal"
+            width="min(920px, calc(100vw - 40px))"
+            align-center
+            append-to-body
+            destroy-on-close
+            :show-close="false"
+            aria-label="日记详情"
+            @closed="previewEntry = null"
+        >
+            <template #header="{ close }">
+                <header v-if="previewEntry" class="diary-preview-head">
+                    <time :datetime="previewEntry.entry_date" class="diary-preview-date">
+                        <span class="diary-preview-day">{{ Number(previewEntry.entry_date.slice(8, 10)) }}</span>
+                        <span class="diary-preview-date-copy">
+                            <strong>{{ previewEntry.entry_date.replaceAll('-', ' / ') }}</strong>
+                            <span>
+                                {{ weekdayLabel(previewEntry.entry_date) }}
+                                <template v-if="createdTime(previewEntry.created_at)">
+                                    · {{ createdTime(previewEntry.created_at) }} 记录
+                                </template>
+                            </span>
+                        </span>
+                    </time>
+                    <div class="diary-preview-actions">
+                        <template v-if="canManage">
+                            <el-button @click="editPreview">编辑</el-button>
+                            <el-button type="danger" plain @click="remove(previewEntry)">删除</el-button>
+                        </template>
+                        <el-button class="diary-preview-close" circle text aria-label="关闭日记预览" @click="close">
+                            <el-icon><Close /></el-icon>
+                        </el-button>
+                    </div>
+                </header>
+            </template>
+
+            <div v-if="previewEntry" class="diary-preview-body">
+                <div class="diary-preview-content">
+                    <MarkdownView :content="previewEntry.content_md" />
+                </div>
+            </div>
+        </el-dialog>
 
         <!-- 新增/编辑对话框 -->
         <el-dialog v-model="dialog" :title="editingId ? '编辑日记' : '新增日记'" width="860px" top="5vh">
@@ -713,6 +806,17 @@ onBeforeUnmount(() =>
 {
     padding: 20px 22px 23px;
     border-radius: 0 0 inherit inherit;
+    cursor: zoom-in;
+    transition: background var(--dur) var(--ease);
+}
+.diary-content:hover
+{
+    background: color-mix(in srgb, var(--primary) 2.5%, transparent);
+}
+.diary-content:focus-visible
+{
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
 }
 .diary-content :deep(.markdown-body)
 {
@@ -726,6 +830,118 @@ onBeforeUnmount(() =>
     margin-top: 0;
 }
 .diary-content :deep(.markdown-body > :last-child)
+{
+    margin-bottom: 0;
+}
+:global(.diary-preview-modal)
+{
+    background: color-mix(in srgb, #0b0d09 58%, transparent);
+    backdrop-filter: blur(10px);
+}
+:global(.diary-preview-dialog)
+{
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+    border-radius: calc(var(--radius-panel) + 2px);
+    background:
+        radial-gradient(circle at 88% 0, color-mix(in srgb, var(--primary) 10%, transparent), transparent 26%),
+        var(--card-bg);
+    box-shadow: var(--shadow-float);
+}
+:global(.diary-preview-dialog .el-dialog__header)
+{
+    margin: 0;
+    padding: 0;
+}
+:global(.diary-preview-dialog .el-dialog__body)
+{
+    padding: 0;
+}
+.diary-preview-head
+{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-5);
+    padding: 24px 26px 20px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 64%, transparent);
+}
+.diary-preview-date
+{
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+}
+.diary-preview-day
+{
+    flex: 0 0 auto;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 50px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+    letter-spacing: -0.08em;
+    line-height: 0.9;
+}
+.diary-preview-date-copy
+{
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 5px;
+    padding-left: 16px;
+    border-left: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+}
+.diary-preview-date-copy strong
+{
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+}
+.diary-preview-date-copy span
+{
+    color: var(--muted);
+    font-size: 12px;
+}
+.diary-preview-actions
+{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.diary-preview-close
+{
+    margin-left: 4px;
+}
+.diary-preview-body
+{
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+.diary-preview-content
+{
+    max-height: calc(84vh - 104px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 34px clamp(28px, 7vw, 72px) 42px;
+}
+.diary-preview-content :deep(.markdown-body)
+{
+    color: color-mix(in srgb, var(--text) 94%, var(--muted));
+    font-size: 16.5px;
+    line-height: 2;
+    text-wrap: pretty;
+}
+.diary-preview-content :deep(.markdown-body > :first-child)
+{
+    margin-top: 0;
+}
+.diary-preview-content :deep(.markdown-body > :last-child)
 {
     margin-bottom: 0;
 }
@@ -747,6 +963,61 @@ onBeforeUnmount(() =>
 }
 @media (max-width: 600px)
 {
+    :global(.diary-preview-dialog)
+    {
+        width: calc(100vw - 24px) !important;
+        border-radius: var(--radius-card);
+    }
+    .diary-preview-head
+    {
+        align-items: flex-start;
+        gap: var(--space-3);
+        padding: 18px;
+    }
+    .diary-preview-day
+    {
+        font-size: 40px;
+    }
+    .diary-preview-date
+    {
+        gap: 12px;
+    }
+    .diary-preview-date-copy
+    {
+        gap: 3px;
+        padding-left: 12px;
+    }
+    .diary-preview-date-copy strong
+    {
+        font-size: 11px;
+    }
+    .diary-preview-date-copy span
+    {
+        font-size: 10.5px;
+    }
+    .diary-preview-actions
+    {
+        gap: 4px;
+    }
+    .diary-preview-actions :deep(.el-button + .el-button)
+    {
+        margin-left: 0;
+    }
+    .diary-preview-actions :deep(.el-button:not(.diary-preview-close))
+    {
+        padding-right: 9px;
+        padding-left: 9px;
+    }
+    .diary-preview-content
+    {
+        max-height: calc(84vh - 92px);
+        padding: 24px 20px 32px;
+    }
+    .diary-preview-content :deep(.markdown-body)
+    {
+        font-size: 15.5px;
+        line-height: 1.92;
+    }
     .diary-card-head
     {
         padding: 17px 18px 15px;
