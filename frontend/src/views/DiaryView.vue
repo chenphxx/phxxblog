@@ -366,22 +366,20 @@ onBeforeUnmount(() =>
                                     <time :datetime="entry.entry_date" class="diary-date">
                                         <span class="diary-date-day">{{ Number(entry.entry_date.slice(8, 10)) }}</span>
                                         <span class="diary-date-copy">
-                                            <span class="diary-date-label">{{
-                                                entry.entry_date.slice(0, 7).replace('-', ' / ')
-                                            }}</span>
+                                            <span class="diary-date-weekday">{{ weekdayLabel(entry.entry_date) }}</span>
                                             <span class="diary-date-note">
-                                                {{ weekdayLabel(entry.entry_date) }}
                                                 <template v-if="createdTime(entry.created_at)">
-                                                    · 写于 {{ createdTime(entry.created_at) }}
+                                                    {{ createdTime(entry.created_at) }} 记录
                                                 </template>
+                                                <template v-else>当日随笔</template>
                                             </span>
                                         </span>
                                     </time>
                                     <div v-if="canManage" class="diary-actions">
                                         <el-button text size="small" @click="openEdit(entry)">编辑</el-button>
-                                        <el-button text size="small" type="danger" @click="remove(entry)"
-                                            >删除</el-button
-                                        >
+                                        <el-button text size="small" type="danger" @click="remove(entry)">
+                                            删除
+                                        </el-button>
                                     </div>
                                 </header>
                                 <div class="diary-content">
@@ -513,16 +511,22 @@ onBeforeUnmount(() =>
 .month-title
 {
     margin: 0;
-    color: var(--primary);
-    font-size: 16px;
-    font-weight: 600;
+    color: var(--text);
+    font-size: 19px;
+    font-weight: 680;
+    letter-spacing: -0.025em;
     scroll-margin-top: var(--space-6);
 }
 .month-count
 {
-    color: var(--muted);
+    padding: 4px 9px;
+    border: 1px solid color-mix(in srgb, var(--primary) 14%, var(--border));
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--primary-weak) 62%, transparent);
+    color: color-mix(in srgb, var(--primary-strong) 76%, var(--muted));
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 10.5px;
+    line-height: 1;
 }
 .diary-list
 {
@@ -549,6 +553,15 @@ onBeforeUnmount(() =>
     position: relative;
     overflow: hidden;
     padding: 0;
+    border-color: color-mix(in srgb, var(--border) 76%, transparent);
+    border-radius: calc(var(--radius-card) + 2px);
+    background:
+        linear-gradient(145deg, color-mix(in srgb, var(--card-bg) 95%, var(--primary)), var(--card-bg) 42%),
+        var(--card-bg);
+    box-shadow:
+        inset 0 1px 0 color-mix(in srgb, #fff 58%, transparent),
+        0 14px 32px -28px color-mix(in srgb, var(--text) 42%, transparent),
+        var(--shadow-panel);
     transition:
         border-color var(--dur) var(--ease),
         box-shadow var(--dur) var(--ease);
@@ -557,89 +570,156 @@ onBeforeUnmount(() =>
 {
     content: '';
     position: absolute;
-    inset: 0 0 auto;
-    height: 3px;
-    background: linear-gradient(90deg, var(--primary), color-mix(in srgb, var(--primary) 28%, transparent));
-    opacity: 0.72;
+    z-index: 1;
+    top: 22px;
+    left: 0;
+    width: 3px;
+    height: 38px;
+    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+    background: linear-gradient(180deg, var(--primary), color-mix(in srgb, var(--primary) 24%, transparent));
+    box-shadow: 0 0 18px color-mix(in srgb, var(--primary) 28%, transparent);
+}
+.diary-card::after
+{
+    content: '';
+    position: absolute;
+    top: -68px;
+    right: -50px;
+    width: 190px;
+    height: 160px;
+    border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--primary) 10%, transparent), transparent 70%);
+    pointer-events: none;
+}
+.diary-card > *
+{
+    position: relative;
+    z-index: 1;
 }
 .diary-card:hover
 {
-    border-color: var(--border-strong);
-    box-shadow: var(--shadow-float);
+    border-color: color-mix(in srgb, var(--primary) 24%, var(--border-strong));
+    box-shadow:
+        inset 0 1px 0 color-mix(in srgb, #fff 64%, transparent),
+        0 18px 38px -28px color-mix(in srgb, var(--text) 48%, transparent),
+        var(--shadow-float);
 }
 .diary-card-head
 {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: var(--space-4);
+    gap: var(--space-3);
     flex-wrap: wrap;
-    padding: var(--space-4) var(--space-6);
-    border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
-    background: color-mix(in srgb, var(--primary) 3%, var(--card-bg));
+    padding: 19px 20px 17px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 62%, transparent);
 }
 .diary-date
 {
     display: flex;
-    align-items: center;
-    gap: var(--space-3);
+    align-items: stretch;
+    gap: 13px;
     min-width: 0;
 }
 .diary-date-day
 {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: 0 0 42px;
-    height: 42px;
-    border-radius: calc(var(--radius-control) + 3px);
-    background: var(--primary-weak);
-    color: var(--primary-strong);
+    flex: 0 0 auto;
+    color: var(--text);
     font-family: var(--font-mono);
-    font-size: 19px;
-    font-weight: 700;
-    line-height: 1;
+    font-size: 34px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+    letter-spacing: -0.07em;
+    line-height: 0.92;
 }
 .diary-date-copy
 {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    justify-content: center;
+    gap: 4px;
     min-width: 0;
+    padding-left: 13px;
+    border-left: 1px solid color-mix(in srgb, var(--border-strong) 66%, transparent);
 }
-.diary-date-label
+.diary-date-weekday
 {
+    overflow: hidden;
     color: var(--text);
-    font-family: var(--font-mono);
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
+    font-size: 12.5px;
+    font-weight: 650;
+    line-height: 1.1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .diary-date-note
 {
     color: var(--muted);
-    font-size: 12px;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    line-height: 1.2;
 }
 .diary-actions
 {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: 1px;
     margin-left: auto;
+    padding: 2px;
+    border: 1px solid color-mix(in srgb, var(--border) 66%, transparent);
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--card-bg) 76%, transparent);
     flex-shrink: 0;
+    opacity: 0;
+    transform: translateY(-3px);
+    transition:
+        opacity var(--dur) var(--ease),
+        transform var(--dur) var(--ease);
+    backdrop-filter: blur(8px);
+}
+.diary-card:hover .diary-actions,
+.diary-card:focus-within .diary-actions
+{
+    opacity: 1;
+    transform: translateY(0);
 }
 .diary-actions :deep(.el-button + .el-button)
 {
     margin-left: 0;
 }
+.diary-actions :deep(.el-button)
+{
+    height: 26px;
+    padding: 0 9px;
+    border-radius: var(--radius-pill);
+    color: var(--muted);
+    font-size: 11.5px;
+}
+.diary-actions :deep(.el-button:hover)
+{
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+    color: var(--primary-strong);
+}
+.diary-actions :deep(.el-button--danger)
+{
+    color: color-mix(in srgb, var(--danger) 72%, var(--muted));
+}
+.diary-actions :deep(.el-button--danger:hover)
+{
+    background: color-mix(in srgb, var(--danger) 9%, transparent);
+    color: var(--danger);
+}
 .diary-content
 {
-    padding: var(--space-5) var(--space-6) var(--space-6);
+    padding: 20px 22px 23px;
+    border-radius: 0 0 inherit inherit;
 }
 .diary-content :deep(.markdown-body)
 {
-    font-size: 15.5px;
-    line-height: 1.9;
+    color: color-mix(in srgb, var(--text) 92%, var(--muted));
+    font-size: 15px;
+    line-height: 1.88;
+    text-wrap: pretty;
 }
 .diary-content :deep(.markdown-body > :first-child)
 {
@@ -669,11 +749,24 @@ onBeforeUnmount(() =>
 {
     .diary-card-head
     {
-        padding: var(--space-4);
+        padding: 17px 18px 15px;
+    }
+    .diary-actions
+    {
+        opacity: 1;
+        transform: none;
     }
     .diary-content
     {
-        padding: var(--space-4);
+        padding: 18px;
+    }
+}
+@media (hover: none)
+{
+    .diary-actions
+    {
+        opacity: 1;
+        transform: none;
     }
 }
 </style>
