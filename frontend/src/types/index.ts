@@ -268,6 +268,8 @@ export interface ImportCheckResult
     total: number
     duplicates_count: number
     duplicates: string[]
+    sources?: Record<string, number>
+    errors?: string[]
 }
 
 /** 导入结果(mode=import) */
@@ -290,11 +292,15 @@ export type DiaryWeather =
     | 'partly_cloudy'
     | 'overcast'
     | 'light_rain'
+    | 'rainy'
     | 'heavy_rain'
     | 'thunderstorm'
     | 'snow'
     | 'fog'
     | 'windy'
+    | 'cool'
+
+export type DiaryEntryKind = 'day' | 'week' | 'month' | 'year'
 
 export interface DiaryStatus
 {
@@ -329,6 +335,7 @@ export interface DiaryEditorOptions
     statuses: DiaryStatus[]
     locations: DiaryLocationOption[]
     questions: string[]
+    summary_questions: Record<Exclude<DiaryEntryKind, 'day'>, string[]>
     weather: DiaryWeatherOption[]
     privacy: DiaryContextPrivacy
 }
@@ -336,6 +343,7 @@ export interface DiaryEditorOptions
 export interface DiaryPayload
 {
     content_md: string
+    entry_kind: DiaryEntryKind
     entry_date: string
     statuses: DiaryStatus[]
     weather: DiaryWeather | null
@@ -357,6 +365,7 @@ export interface DiaryEntry
     user_id: number
     content_md: string
     content_html?: string | null
+    entry_kind: DiaryEntryKind
     entry_date: string
     statuses?: DiaryStatus[] | null
     weather?: DiaryWeather | null

@@ -5,7 +5,7 @@ import io
 import json
 import re
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
@@ -53,6 +53,12 @@ WEATHER_OPTIONS = [
     {"value": "windy", "label": "风", "emoji": "💨"},
 ]
 WEATHER_CODES = {item["value"] for item in WEATHER_OPTIONS}
+ENTRY_KIND_LABELS = {
+    "day": "日记",
+    "week": "周总结",
+    "month": "月总结",
+    "year": "年总结",
+}
 
 # 文件名中的日期前缀(导出后可直接再导入)
 _DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
@@ -109,6 +115,18 @@ def _normalize_statuses(statuses: list[DiaryStatus] | None) -> list[dict]:
     return result
 
 
+def _normalize_entry_date(kind: str, value: date | None) -> date:
+    """按记录类型把日期归一到周一, 月初或年初"""
+    current = value or date.today()
+    if kind == "week":
+        return current - timedelta(days=current.weekday())
+    if kind == "month":
+        return current.replace(day=1)
+    if kind == "year":
+        return current.replace(month=1, day=1)
+    return current
+
+
 def _diary_options(db: Session) -> dict:
     """返回管理员写日记所需的选项及地点展示配置"""
     config = module_config(db, _diary_spec())
@@ -143,18 +161,26 @@ def _diary_options(db: Session) -> dict:
             }
         )
 
-    questions: list[str] = []
-    seen_questions: set[str] = set()
-    for row in config.get("questions", []):
-        question = _text(row.get("question"), limit=300)
-        if question and question not in seen_questions:
-            questions.append(question)
-            seen_questions.add(question)
+    def question_rows(key: str) -> list[str]:
+        """读取一组写作引导问题并按文本去重"""
+        questions: list[str] = []
+        seen_questions: set[str] = set()
+        for row in config.get(key, []):
+            question = _text(row.get("question"), limit=300)
+            if question and question not in seen_questions:
+                questions.append(question)
+                seen_questions.add(question)
+        return questions
 
     return {
         "statuses": statuses,
         "locations": locations,
-        "questions": questions,
+        "questions": question_rows("questions"),
+        "summary_questions": {
+            "week": question_rows("week_questions"),
+            "month": question_rows("month_questions"),
+            "year": question_rows("year_questions"),
+        },
         "weather": WEATHER_OPTIONS,
         "privacy": {
             "show_location_address": bool(config.get("show_location_address")),
@@ -249,6 +275,7 @@ def _diary_to_markdown(entry: DiaryEntry) -> str:
     lines = frontmatter_lines(
         [
             ("date", entry.entry_date.strftime("%Y-%m-%d")),
+            ("entry_kind", entry.entry_kind),
             ("created_at", entry.created_at.strftime("%Y-%m-%d %H:%M:%S")),
             ("statuses", entry.statuses or []),
             ("weather", entry.weather),
@@ -272,9 +299,10 @@ def _diary_to_html(entry: DiaryEntry) -> str:
     """将日记序列化为完整 HTML 文档"""
     content = entry.content_html or render_markdown(entry.content_md)
     context = _diary_context_html(entry)
+    kind_label = ENTRY_KIND_LABELS.get(entry.entry_kind, "日记")
     return (
         "<!DOCTYPE html>\n<html lang='zh-CN'>\n<head>\n<meta charset='utf-8'>\n"
-        f"<title>{entry.entry_date.strftime('%Y-%m-%d')} 日记</title>\n</head>\n<body>\n"
+        f"<title>{entry.entry_date.strftime('%Y-%m-%d')} {kind_label}</title>\n</head>\n<body>\n"
         f"{context}\n{content}\n</body>\n</html>"
     )
 
@@ -348,9 +376,13 @@ def _parse_diary_import(filename: str, content: str) -> dict | None:
         entry_date = _parse_diary_date(match.group(1)) if match else None
     location_address, location_note = _parse_import_location(meta.get("location"))
     weather = _text(meta.get("weather")) or None
+    kind = _text(meta.get("entry_kind")) or "day"
+    if kind not in ENTRY_KIND_LABELS:
+        kind = "day"
     return {
         "body": body,
-        "entry_date": entry_date or date.today(),
+        "entry_kind": kind,
+        "entry_date": _normalize_entry_date(kind, entry_date or date.today()),
         "created_at": _parse_diary_datetime(meta.get("created_at")),
         "statuses": _parse_import_statuses(meta.get("statuses")),
         "weather": weather if weather in WEATHER_CODES else None,
@@ -371,7 +403,8 @@ def _create_diary(
         user_id=user.id,
         content_md=body,
         content_html=render_markdown(body),
-        entry_date=plan["entry_date"],
+        entry_kind=plan.get("entry_kind", "day"),
+        entry_date=_normalize_entry_date(plan.get("entry_kind", "day"), plan["entry_date"]),
         statuses=plan.get("statuses") or None,
         weather=plan.get("weather"),
         location_address=plan.get("location_address"),
@@ -430,7 +463,7 @@ def get_diary_options(
     _: User = Depends(require_permission(Perm.DIARY_MANAGE)),
     db: Session = Depends(get_db),
 ):
-    """获取写日记所需的状态、地点、问题与地点展示配置"""
+    """获取写日记与总结所需的状态、地点、问题与展示配置"""
     return ok(_diary_options(db))
 
 
@@ -593,7 +626,8 @@ def create_diary(
         user_id=user.id,
         content_md=data.content_md,
         content_html=render_markdown(data.content_md),
-        entry_date=data.entry_date or date.today(),
+        entry_kind=data.entry_kind,
+        entry_date=_normalize_entry_date(data.entry_kind, data.entry_date),
         statuses=_normalize_statuses(data.statuses) or None,
         weather=data.weather,
         location_address=_text(data.location_address) or None,
@@ -610,7 +644,10 @@ def create_diary(
         target_type="diary",
         target_id=entry.id,
     )
-    return ok(DiaryOut.model_validate(entry), "日记已保存")
+    return ok(
+        DiaryOut.model_validate(entry),
+        f"{ENTRY_KIND_LABELS.get(data.entry_kind, '日记')}已保存",
+    )
 
 
 @router.put("/{diary_id}", response_model=dict)
@@ -627,9 +664,14 @@ def update_diary(
         raise HTTPException(status_code=404, detail="日记不存在")
     entry.content_md = data.content_md
     entry.content_html = render_markdown(data.content_md)
-    if data.entry_date:
-        entry.entry_date = data.entry_date
     fields = data.model_fields_set
+    if "entry_kind" in fields:
+        entry.entry_kind = data.entry_kind
+    if data.entry_date or "entry_kind" in fields:
+        entry.entry_date = _normalize_entry_date(
+            entry.entry_kind,
+            data.entry_date or entry.entry_date,
+        )
     if "statuses" in fields:
         entry.statuses = _normalize_statuses(data.statuses) or None
     if "weather" in fields:

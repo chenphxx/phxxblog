@@ -9,6 +9,7 @@ import type
     DiaryContextValue,
     DiaryEditorOptions,
     DiaryEntry,
+    DiaryEntryKind,
     DiaryLocationOption,
     DiaryPayload,
     DiaryStatus,
@@ -38,9 +39,11 @@ const editorOptions = ref<DiaryEditorOptions | null>(null)
 const quickAddVisible = ref(false)
 const quickAddKind = ref<'status' | 'location'>('status')
 const contextTouched = ref(false)
+const gezhiImportVisible = ref(false)
 const form = ref<DiaryPayload>(
 {
     content_md: '',
+    entry_kind: 'day',
     entry_date: today(),
     statuses: [],
     weather: null,
@@ -71,6 +74,12 @@ let editScrollLocked = false
 const canManage = computed(() => auth.user?.role_codes.includes('admin') ?? false)
 
 const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const ENTRY_KIND_OPTIONS: { value: DiaryEntryKind; label: string; description: string }[] = [
+    { value: 'day', label: '日记', description: '记录当天发生的事' },
+    { value: 'week', label: '周总结', description: '回顾这一周的经历与状态' },
+    { value: 'month', label: '月总结', description: '整理这个月的收获与计划' },
+    { value: 'year', label: '年总结', description: '记录一年中最值得留下的事' },
+]
 
 /** 发布记录模块未启用时, 日记的热力图取不到数据, 这块整体不渲染(接口会 404) */
 /**
@@ -85,6 +94,18 @@ const contributionsEnabled = computed
 
 /** 编辑器实例: 保存时直接取编辑器内容, 避免 v-model 尚未同步导致"点两次才保存" */
 const editorRef = ref<InstanceType<typeof VditorEditor> | null>(null)
+const activeQuestions = computed(() =>
+{
+    const options = editorOptions.value
+    if (!options) return []
+    const kind = form.value.entry_kind
+    return kind === 'day' ? options.questions : options.summary_questions[kind]
+})
+const dialogTitle = computed(() =>
+{
+    const label = entryKindLabel(form.value.entry_kind)
+    return editingId.value ? `编辑${label}` : `新增${label}`
+})
 
 const io = useImportExport({
     filePrefix: 'phxxblog-diaries',
@@ -127,6 +148,110 @@ function today(): string
     const now = new Date()
     const pad = (n: number) => String(n).padStart(2, '0')
     return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+/**
+ * @brief 本地日期格式化为 YYYY-MM-DD
+ *
+ * @param value 本地日期对象
+ * @return 不经过 UTC 转换的日期字符串
+ */
+function formatLocalDate(value: Date): string
+{
+    const pad = (number: number) => String(number).padStart(2, '0')
+    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`
+}
+
+/**
+ * @brief 将记录日期归一到周期起点
+ *
+ * @param kind 记录类型
+ * @param value 用户选择的日期
+ * @return 周总结为周一, 月总结为月初, 年总结为年初
+ */
+function periodStart(kind: DiaryEntryKind, value: string): string
+{
+    const [year, month, day] = value.split('-').map(Number)
+    const current = new Date(year, (month || 1) - 1, day || 1)
+    if (kind === 'week')
+    {
+        const mondayOffset = (current.getDay() + 6) % 7
+        current.setDate(current.getDate() - mondayOffset)
+    } else if (kind === 'month')
+    {
+        current.setDate(1)
+    } else if (kind === 'year')
+    {
+        current.setMonth(0, 1)
+    }
+    return formatLocalDate(current)
+}
+
+/** 获取 ISO 周序号 */
+function isoWeekNumber(value: string): number
+{
+    const date = new Date(`${value}T00:00:00`)
+    const target = new Date(date.valueOf())
+    const day = (date.getDay() + 6) % 7
+    target.setDate(target.getDate() - day + 3)
+    const firstThursday = new Date(target.getFullYear(), 0, 4)
+    const firstDay = (firstThursday.getDay() + 6) % 7
+    firstThursday.setDate(firstThursday.getDate() - firstDay + 3)
+    return 1 + Math.round((target.valueOf() - firstThursday.valueOf()) / (7 * 24 * 3600 * 1000))
+}
+
+function entryKindLabel(kind: DiaryEntryKind): string
+{
+    return ENTRY_KIND_OPTIONS.find((item) => item.value === kind)?.label ?? '日记'
+}
+
+/** 卡片左侧主日期 */
+function entryPrimary(entry: DiaryEntry): string
+{
+    if (entry.entry_kind === 'week') return `W${isoWeekNumber(entry.entry_date)}`
+    if (entry.entry_kind === 'month') return `${Number(entry.entry_date.slice(5, 7))}月`
+    if (entry.entry_kind === 'year') return entry.entry_date.slice(0, 4)
+    return String(Number(entry.entry_date.slice(8, 10)))
+}
+
+/** 卡片日期副标题 */
+function entrySecondary(entry: DiaryEntry): string
+{
+    if (entry.entry_kind === 'day') return weekdayLabel(entry.entry_date)
+    return entryKindLabel(entry.entry_kind)
+}
+
+/** 卡片日期下方的周期或记录时间 */
+function entryMeta(entry: DiaryEntry): string
+{
+    if (entry.entry_kind === 'week')
+    {
+        return `${entry.entry_date.slice(0, 4)} 年 · 第 ${isoWeekNumber(entry.entry_date)} 周`
+    }
+    if (entry.entry_kind === 'month') return `${entry.entry_date.slice(0, 4)} 年`
+    if (entry.entry_kind === 'year') return '年度回顾'
+    return createdTime(entry.created_at) ? `${createdTime(entry.created_at)} 记录` : '随笔'
+}
+
+/** 放大预览中的完整周期文案 */
+function entryPeriodText(entry: DiaryEntry): string
+{
+    if (entry.entry_kind === 'week')
+    {
+        return `${entry.entry_date.slice(0, 4)} 年第 ${isoWeekNumber(entry.entry_date)} 周`
+    }
+    if (entry.entry_kind === 'month')
+    {
+        return `${entry.entry_date.slice(0, 4)} 年 ${Number(entry.entry_date.slice(5, 7))} 月`
+    }
+    if (entry.entry_kind === 'year') return `${entry.entry_date.slice(0, 4)} 年`
+    return entry.entry_date.replaceAll('-', ' / ')
+}
+
+/** 放大预览中的记录类型说明 */
+function entryContextLabel(entry: DiaryEntry): string
+{
+    return entry.entry_kind === 'day' ? weekdayLabel(entry.entry_date) : entryKindLabel(entry.entry_kind)
 }
 
 /**
@@ -335,7 +460,7 @@ function onLocationCreated(location: DiaryLocationOption, options: DiaryEditorOp
 
 function insertQuestion(question: string)
 {
-    editorRef.value?.insertValue(`\n> ${question}\n\n`)
+    editorRef.value?.insertValue(`\n### ${question}\n\n`)
 }
 
 watch
@@ -358,19 +483,33 @@ watch
     { immediate: true },
 )
 
-function openCreate()
+function openCreate(kind: DiaryEntryKind = 'day')
 {
     editingId.value = null
-    const entryDate = today()
+    const entryDate = periodStart(kind, today())
     form.value =
     {
         content_md: '',
+        entry_kind: kind,
         entry_date: entryDate,
         ...contextForDate(entryDate),
     }
     contextTouched.value = false
     dialog.value = true
     if (canManage.value) void loadEditorOptions()
+}
+
+function createFromCommand(command: string)
+{
+    if (ENTRY_KIND_OPTIONS.some((item) => item.value === command))
+    {
+        openCreate(command as DiaryEntryKind)
+    }
+}
+
+function onKindChanged(kind: DiaryEntryKind)
+{
+    form.value.entry_date = periodStart(kind, form.value.entry_date)
 }
 
 function openPreview(entry: DiaryEntry)
@@ -412,6 +551,7 @@ function openEdit(entry: DiaryEntry)
     form.value =
     {
         content_md: entry.content_md,
+        entry_kind: entry.entry_kind,
         entry_date: entry.entry_date,
         ...contextFromEntry(entry),
     }
@@ -442,7 +582,7 @@ async function save()
         }
         // 同步回模型, 避免下次打开时编辑器与表单不一致
         form.value.content_md = content
-        ElMessage.success('日记已保存')
+        ElMessage.success(`${entryKindLabel(form.value.entry_kind)}已保存`)
         dialog.value = false
         load()
     } finally
@@ -453,7 +593,9 @@ async function save()
 
 async function remove(entry: DiaryEntry)
 {
-    await ElMessageBox.confirm('确定删除这条日记吗?', '确认', { type: 'warning' })
+    await ElMessageBox.confirm(`确定删除这条${entryKindLabel(entry.entry_kind)}吗?`, '确认', {
+        type: 'warning',
+    })
     await diaryApi.remove(entry.id)
     if (previewEntry.value?.id === entry.id) previewVisible.value = false
     ElMessage.success('删除成功')
@@ -532,7 +674,23 @@ onBeforeUnmount(() =>
             <div v-if="canManage" class="diary-actions-bar">
                 <el-button @click="io.importDialog = true">导入日记</el-button>
                 <el-button @click="io.openExportDialog">导出日记</el-button>
-                <el-button type="primary" @click="openCreate">新增日记</el-button>
+                <el-dropdown trigger="click" @command="createFromCommand">
+                    <el-button type="primary">新增记录 ▾</el-button>
+                    <template #dropdown>
+                        <el-dropdown-menu>
+                            <el-dropdown-item
+                                v-for="kind in ENTRY_KIND_OPTIONS"
+                                :key="kind.value"
+                                :command="kind.value"
+                            >
+                                <span class="create-kind-item">
+                                    <strong>{{ kind.label }}</strong>
+                                    <small>{{ kind.description }}</small>
+                                </span>
+                            </el-dropdown-item>
+                        </el-dropdown-menu>
+                    </template>
+                </el-dropdown>
             </div>
         </div>
 
@@ -570,21 +728,21 @@ onBeforeUnmount(() =>
                     <div v-for="month in months" :key="month" class="month-block">
                         <div class="month-heading">
                             <h3 :id="`diary-${month}`" class="month-title">{{ Number(month.slice(5, 7)) }} 月</h3>
-                            <span class="month-count">{{ (groups.get(month) || []).length }} 篇</span>
+                            <span class="month-count">{{ (groups.get(month) || []).length }} 条</span>
                         </div>
                         <div class="diary-list">
                             <article v-for="entry in groups.get(month) || []" :key="entry.id" class="card diary-card">
                                 <header class="diary-card-head">
                                     <time :datetime="entry.entry_date" class="diary-date">
-                                        <span class="diary-date-day">{{ Number(entry.entry_date.slice(8, 10)) }}</span>
+                                        <span
+                                            class="diary-date-day"
+                                            :class="{ 'is-period': entry.entry_kind !== 'day' }"
+                                        >
+                                            {{ entryPrimary(entry) }}
+                                        </span>
                                         <span class="diary-date-copy">
-                                            <span class="diary-date-weekday">{{ weekdayLabel(entry.entry_date) }}</span>
-                                            <span class="diary-date-note">
-                                                <template v-if="createdTime(entry.created_at)">
-                                                    {{ createdTime(entry.created_at) }} 记录
-                                                </template>
-                                                <template v-else>随笔</template>
-                                            </span>
+                                            <span class="diary-date-weekday">{{ entrySecondary(entry) }}</span>
+                                            <span class="diary-date-note">{{ entryMeta(entry) }}</span>
                                         </span>
                                     </time>
                                     <div v-if="canManage" class="diary-actions">
@@ -599,7 +757,7 @@ onBeforeUnmount(() =>
                                     role="button"
                                     tabindex="0"
                                     aria-haspopup="dialog"
-                                    :aria-label="`放大阅读 ${entry.entry_date} 的日记`"
+                                    :aria-label="`放大阅读 ${entryPeriodText(entry)} 的${entryKindLabel(entry.entry_kind)}`"
                                     title="点击正文放大阅读"
                                     @click="openPreviewFromContent($event, entry)"
                                     @keydown.enter.self.prevent="openPreview(entry)"
@@ -619,7 +777,7 @@ onBeforeUnmount(() =>
                         </div>
                     </div>
                 </template>
-                <el-empty v-if="!loading && entries.length === 0" description="还没有日记, 点击右上角开始记录" />
+                <el-empty v-if="!loading && entries.length === 0" description="还没有记录, 点击右上角开始书写" />
             </main>
         </div>
 
@@ -649,11 +807,13 @@ onBeforeUnmount(() =>
             <template #header="{ close }">
                 <header v-if="previewEntry" class="diary-preview-head">
                     <time :datetime="previewEntry.entry_date" class="diary-preview-date">
-                        <span class="diary-preview-day">{{ Number(previewEntry.entry_date.slice(8, 10)) }}</span>
+                        <span class="diary-preview-day" :class="{ 'is-period': previewEntry.entry_kind !== 'day' }">
+                            {{ entryPrimary(previewEntry) }}
+                        </span>
                         <span class="diary-preview-date-copy">
-                            <strong>{{ previewEntry.entry_date.replaceAll('-', ' / ') }}</strong>
+                            <strong>{{ entryPeriodText(previewEntry) }}</strong>
                             <span>
-                                {{ weekdayLabel(previewEntry.entry_date) }}
+                                {{ entryContextLabel(previewEntry) }}
                                 <template v-if="createdTime(previewEntry.created_at)">
                                     · {{ createdTime(previewEntry.created_at) }} 记录
                                 </template>
@@ -693,7 +853,7 @@ onBeforeUnmount(() =>
             v-model="dialog"
             class="diary-edit-dialog"
             modal-class="diary-edit-modal"
-            :title="editingId ? '编辑日记' : '新增日记'"
+            :title="dialogTitle"
             width="min(980px, calc(100vw - 32px))"
             top="4vh"
             append-to-body
@@ -701,8 +861,35 @@ onBeforeUnmount(() =>
         >
             <el-form label-position="top" class="diary-edit-form">
                 <div class="diary-edit-context">
-                    <el-form-item label="日期">
-                        <el-date-picker v-model="form.entry_date" type="date" value-format="YYYY-MM-DD" />
+                    <el-form-item label="记录类型">
+                        <el-select
+                            v-model="form.entry_kind"
+                            popper-class="diary-kind-popper is-grid"
+                            @change="onKindChanged"
+                        >
+                            <el-option
+                                v-for="kind in ENTRY_KIND_OPTIONS"
+                                :key="kind.value"
+                                :label="kind.label"
+                                :value="kind.value"
+                            >
+                                <span class="diary-kind-option">
+                                    <strong>{{ kind.label }}</strong>
+                                    <small>{{ kind.description }}</small>
+                                </span>
+                            </el-option>
+                        </el-select>
+                    </el-form-item>
+                    <el-form-item label="归属日期">
+                        <el-date-picker
+                            v-model="form.entry_date"
+                            type="date"
+                            value-format="YYYY-MM-DD"
+                            @change="onKindChanged(form.entry_kind)"
+                        />
+                        <span v-if="form.entry_kind !== 'day'" class="diary-period-hint">
+                            保存时会自动归一到{{ form.entry_kind === 'week' ? '所在周的周一' : '周期起点' }}
+                        </span>
                     </el-form-item>
                     <DiaryContextEditor
                         :model-value="form"
@@ -713,7 +900,7 @@ onBeforeUnmount(() =>
                     />
                 </div>
                 <DiaryWritingGuide
-                    :questions="editorOptions?.questions ?? []"
+                    :questions="activeQuestions"
                     @select="insertQuestion"
                 />
                 <el-form-item label="内容(Markdown, 支持图片/视频/附件/链接)">
@@ -747,6 +934,24 @@ onBeforeUnmount(() =>
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
+}
+.create-kind-item
+{
+    display: flex;
+    min-width: 190px;
+    flex-direction: column;
+    gap: 2px;
+}
+.create-kind-item strong
+{
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 650;
+}
+.create-kind-item small
+{
+    color: var(--muted);
+    font-size: 11px;
 }
 .diary-body
 {
@@ -946,6 +1151,12 @@ onBeforeUnmount(() =>
     letter-spacing: -0.07em;
     line-height: 0.92;
 }
+.diary-date-day.is-period
+{
+    min-width: 2.2em;
+    font-size: 27px;
+    letter-spacing: -0.04em;
+}
 .diary-date-copy
 {
     display: flex;
@@ -1061,6 +1272,73 @@ onBeforeUnmount(() =>
 {
     max-width: 220px;
 }
+.diary-kind-option
+{
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+}
+.diary-kind-option strong
+{
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1.3;
+}
+.diary-kind-option small
+{
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.4;
+}
+:global(.diary-kind-popper)
+{
+    width: min(360px, calc(100vw - 24px)) !important;
+    min-width: min(300px, calc(100vw - 24px)) !important;
+}
+:global(.diary-kind-popper .el-select-dropdown__list)
+{
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px;
+}
+:global(.diary-kind-popper .el-select-dropdown__item)
+{
+    display: flex;
+    height: auto;
+    min-height: 58px;
+    align-items: center;
+    margin: 0;
+    padding: 9px 10px;
+    border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+    border-radius: var(--radius-control);
+    line-height: 1.35;
+    white-space: normal;
+}
+:global(.diary-kind-popper .el-select-dropdown__item.is-hovering)
+{
+    border-color: color-mix(in srgb, var(--primary) 24%, var(--border));
+    background: color-mix(in srgb, var(--primary) 8%, var(--card-bg));
+}
+:global(.diary-kind-popper .el-select-dropdown__item.is-selected)
+{
+    background: color-mix(in srgb, var(--primary) 11%, var(--card-bg));
+}
+:global(.diary-kind-popper .el-select-dropdown__item.is-selected .el-icon)
+{
+    display: none;
+}
+.diary-period-hint
+{
+    display: block;
+    margin-top: 5px;
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.45;
+}
 .diary-content
 {
     padding: 20px 22px 23px;
@@ -1142,6 +1420,12 @@ onBeforeUnmount(() =>
     font-weight: 650;
     letter-spacing: -0.08em;
     line-height: 0.9;
+}
+.diary-preview-day.is-period
+{
+    min-width: 2.1em;
+    font-size: 38px;
+    letter-spacing: -0.04em;
 }
 .diary-preview-date-copy
 {
@@ -1289,6 +1573,10 @@ onBeforeUnmount(() =>
     .diary-content
     {
         padding: 18px;
+    }
+    :global(.diary-kind-popper .el-select-dropdown__list)
+    {
+        grid-template-columns: 1fr;
     }
 }
 @media (hover: none)

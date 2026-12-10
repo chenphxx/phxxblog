@@ -40,12 +40,34 @@ DEFAULT_QUESTIONS = [
     {"question": "明天想尝试或改变的一件小事是什么？"},
 ]
 
+DEFAULT_WEEK_QUESTIONS = [
+    {"question": "本周有什么值得记录的？"},
+    {"question": "本周的精神以及身体状况"},
+    {"question": "本周的生活总结"},
+    {"question": "本周的工作总结"},
+]
+
+DEFAULT_MONTH_QUESTIONS = [
+    {"question": "本月有什么值得记录的？"},
+    {"question": "我的精神以及身体状态"},
+    {"question": "我的月度最佳音乐/电影/图书"},
+    {"question": "月度计划的完成情况以及下月要实现的目标"},
+]
+
+DEFAULT_YEAR_QUESTIONS = [
+    {"question": "今年最值得记录的一些事情"},
+    {"question": "今年的目标完成情况以及下一年的目标"},
+    {"question": "我的年度最佳音乐/电影/图书"},
+    {"question": "今年我相处最多的五个人是谁？"},
+    {"question": "今年的身体以及精神状况"},
+]
+
 
 SPEC = registry.register(
     ModuleSpec(
         id="diary",
         name="日记",
-        description="私人日记的撰写, 检索与导入导出",
+        description="日记与周/月/年总结的撰写, 检索与导入导出",
         category="extension",
         default_visibility=VISIBILITY_ADMIN,
         permissions=(Perm.DIARY_MANAGE,),
@@ -73,6 +95,30 @@ SPEC = registry.register(
                 name="写作引导问题",
                 default=_rows_default(DEFAULT_QUESTIONS),
                 description="写日记时可点击插入正文；留空则不显示引导区",
+                kind="rows",
+                columns=("question",),
+            ),
+            ModuleSetting(
+                key="week_questions",
+                name="周总结引导问题",
+                default=_rows_default(DEFAULT_WEEK_QUESTIONS),
+                description="新建周总结时可点击插入正文；留空则不显示引导区",
+                kind="rows",
+                columns=("question",),
+            ),
+            ModuleSetting(
+                key="month_questions",
+                name="月总结引导问题",
+                default=_rows_default(DEFAULT_MONTH_QUESTIONS),
+                description="新建月总结时可点击插入正文；留空则不显示引导区",
+                kind="rows",
+                columns=("question",),
+            ),
+            ModuleSetting(
+                key="year_questions",
+                name="年总结引导问题",
+                default=_rows_default(DEFAULT_YEAR_QUESTIONS),
+                description="新建年总结时可点击插入正文；留空则不显示引导区",
                 kind="rows",
                 columns=("question",),
             ),

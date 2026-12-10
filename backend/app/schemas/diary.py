@@ -10,12 +10,15 @@ DiaryWeather = Literal[
     "partly_cloudy",
     "overcast",
     "light_rain",
+    "rainy",
     "heavy_rain",
     "thunderstorm",
     "snow",
     "fog",
     "windy",
+    "cool",
 ]
+DiaryEntryKind = Literal["day", "week", "month", "year"]
 
 
 class DiaryStatus(BaseModel):
@@ -42,6 +45,7 @@ class DiaryIn(BaseModel):
     """创建/编辑日记"""
 
     content_md: str = Field(min_length=1, max_length=50000)
+    entry_kind: DiaryEntryKind = "day"
     entry_date: date | None = None
     statuses: list[DiaryStatus] | None = Field(default=None, max_length=12)
     weather: DiaryWeather | None = None
@@ -58,6 +62,7 @@ class DiaryOut(BaseModel):
     user_id: int
     content_md: str
     content_html: str | None = None
+    entry_kind: DiaryEntryKind
     entry_date: date
     statuses: list[DiaryStatus] | None = None
     weather: DiaryWeather | None = None
