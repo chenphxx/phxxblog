@@ -180,7 +180,24 @@ function getValue(): string
     return vditor?.getValue() ?? props.modelValue
 }
 
-defineExpose({ getValue })
+/**
+ * @brief 在当前光标位置插入 Markdown
+ *
+ * 编辑器尚未初始化完成时先写回 modelValue, 由初始化后的同步逻辑补入
+ *
+ * @param value 需要插入的 Markdown
+ */
+function insertValue(value: string)
+{
+    if (ready && vditor)
+    {
+        vditor.insertValue(value)
+        return
+    }
+    emit('update:modelValue', `${props.modelValue}${value}`)
+}
+
+defineExpose({ getValue, insertValue })
 </script>
 
 <template>
