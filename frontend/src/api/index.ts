@@ -9,7 +9,11 @@ import type
     CommentItem,
     ContributionPoint,
     DashboardData,
+    DiaryEditorOptions,
     DiaryEntry,
+    DiaryLocationOption,
+    DiaryPayload,
+    DiaryStatus,
     HistoryEvent,
     ImportCheckResult,
     ImportResult,
@@ -161,8 +165,12 @@ export const contributionsApi =
 export const diaryApi =
 {
     list: (params?: Record<string, unknown>) => http.get<Page<DiaryEntry>>('/diaries', { params }),
-    create: (data: Record<string, unknown>) => http.post<DiaryEntry>('/diaries', data),
-    update: (id: number, data: Record<string, unknown>) => http.put<DiaryEntry>(`/diaries/${id}`, data),
+    options: () => http.get<DiaryEditorOptions>('/diaries/options'),
+    createStatusOption: (data: DiaryStatus) => http.post<DiaryEditorOptions>('/diaries/options/statuses', data),
+    createLocationOption: (data: DiaryLocationOption) =>
+        http.post<DiaryEditorOptions>('/diaries/options/locations', data),
+    create: (data: DiaryPayload) => http.post<DiaryEntry>('/diaries', data),
+    update: (id: number, data: DiaryPayload) => http.put<DiaryEntry>(`/diaries/${id}`, data),
     remove: (id: number) => http.delete<null>(`/diaries/${id}`),
     exportDiaries: async (ids: number[] = [], fmt = 'markdown') =>
     {

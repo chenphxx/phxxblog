@@ -285,6 +285,72 @@ export interface ContributionPoint
     count: number
 }
 
+export type DiaryWeather =
+    | 'sunny'
+    | 'partly_cloudy'
+    | 'overcast'
+    | 'light_rain'
+    | 'heavy_rain'
+    | 'thunderstorm'
+    | 'snow'
+    | 'fog'
+    | 'windy'
+
+export interface DiaryStatus
+{
+    text: string
+    emoji?: string | null
+    image_url?: string | null
+}
+
+export interface DiaryWeatherOption
+{
+    value: DiaryWeather
+    label: string
+    emoji: string
+}
+
+export interface DiaryLocationOption
+{
+    address: string
+    emoji?: string | null
+    note?: string | null
+}
+
+export interface DiaryContextPrivacy
+{
+    show_location_address: boolean
+    show_location_note: boolean
+    location_public: boolean
+}
+
+export interface DiaryEditorOptions
+{
+    statuses: DiaryStatus[]
+    locations: DiaryLocationOption[]
+    questions: string[]
+    weather: DiaryWeatherOption[]
+    privacy: DiaryContextPrivacy
+}
+
+export interface DiaryPayload
+{
+    content_md: string
+    entry_date: string
+    statuses: DiaryStatus[]
+    weather: DiaryWeather | null
+    location_address: string | null
+    location_note: string | null
+}
+
+export interface DiaryContextValue
+{
+    statuses: DiaryStatus[]
+    weather: DiaryWeather | null
+    location_address: string | null
+    location_note: string | null
+}
+
 export interface DiaryEntry
 {
     id: number
@@ -292,6 +358,11 @@ export interface DiaryEntry
     content_md: string
     content_html?: string | null
     entry_date: string
+    statuses?: DiaryStatus[] | null
+    weather?: DiaryWeather | null
+    location_address?: string | null
+    location_note?: string | null
+    location_emoji?: string | null
     created_at: string
     updated_at: string
 }

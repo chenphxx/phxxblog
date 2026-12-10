@@ -1,9 +1,12 @@
 """日记接口(仅管理员)"""
 
+import html
 import io
+import json
 import re
 import zipfile
 from datetime import date, datetime
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from sqlalchemy.orm import Session
@@ -16,7 +19,15 @@ from app.core.response import ok
 from app.models.diary import DiaryEntry
 from app.models.user import User
 from app.modules.deps import permission_or_module_public
-from app.schemas.diary import DiaryIn, DiaryOut
+from app.modules.registry import registry
+from app.modules.state import module_config, set_module_config
+from app.schemas.diary import (
+    DiaryIn,
+    DiaryLocationOptionIn,
+    DiaryOut,
+    DiaryStatus,
+    DiaryStatusOptionIn,
+)
 from app.services.archive import (
     frontmatter_lines,
     normalize_content,
@@ -30,8 +41,207 @@ from app.services.markdown import render_markdown
 
 router = APIRouter(prefix="/diaries", tags=["日记"])
 
+WEATHER_OPTIONS = [
+    {"value": "sunny", "label": "晴", "emoji": "☀️"},
+    {"value": "partly_cloudy", "label": "多云", "emoji": "⛅"},
+    {"value": "overcast", "label": "阴", "emoji": "☁️"},
+    {"value": "light_rain", "label": "小雨", "emoji": "🌦️"},
+    {"value": "heavy_rain", "label": "大雨", "emoji": "🌧️"},
+    {"value": "thunderstorm", "label": "雷雨", "emoji": "⛈️"},
+    {"value": "snow", "label": "雪", "emoji": "❄️"},
+    {"value": "fog", "label": "雾", "emoji": "🌫️"},
+    {"value": "windy", "label": "风", "emoji": "💨"},
+]
+WEATHER_CODES = {item["value"] for item in WEATHER_OPTIONS}
+
 # 文件名中的日期前缀(导出后可直接再导入)
 _DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+
+
+def _diary_spec():
+    """获取运行时已注册的日记模块定义
+
+    router 在模块注册前就被 spec.py 导入, 因此不能在模块顶层读取注册表
+    """
+    spec = registry.get("diary")
+    if spec is None:
+        raise RuntimeError("日记模块尚未注册")
+    return spec
+
+
+def _text(value: object, *, limit: int | None = None) -> str:
+    """把配置/导入值规范成去空格文本"""
+    result = "" if value is None else str(value).strip()
+    return result[:limit] if limit is not None else result
+
+
+def _normalize_image_url(value: object, *, strict: bool = True) -> str | None:
+    """校验状态图标地址, 只允许媒体库相对地址或 http(s) URL"""
+    url = _text(value)
+    if not url:
+        return None
+    parsed = urlparse(url)
+    if url.startswith("/assets/") and not url.startswith("/assets/../"):
+        return url
+    if parsed.scheme in {"http", "https"} and parsed.netloc:
+        return url
+    if strict:
+        raise HTTPException(status_code=400, detail="状态图标地址必须是媒体库地址或 http(s) URL")
+    return None
+
+
+def _normalize_statuses(statuses: list[DiaryStatus] | None) -> list[dict]:
+    """规范化状态快照并按文本去重"""
+    result: list[dict] = []
+    seen: set[str] = set()
+    for item in statuses or []:
+        text = item.text.strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        result.append(
+            {
+                "text": text,
+                "emoji": _text(item.emoji) or None,
+                "image_url": _normalize_image_url(item.image_url),
+            }
+        )
+    return result
+
+
+def _diary_options(db: Session) -> dict:
+    """返回管理员写日记所需的选项及地点展示配置"""
+    config = module_config(db, _diary_spec())
+
+    statuses: list[dict] = []
+    status_texts: set[str] = set()
+    for row in config.get("status_options", []):
+        text = _text(row.get("text"), limit=20)
+        if not text or text in status_texts:
+            continue
+        status_texts.add(text)
+        statuses.append(
+            {
+                "text": text,
+                "emoji": _text(row.get("emoji"), limit=16) or None,
+                "image_url": _normalize_image_url(row.get("image_url"), strict=False),
+            }
+        )
+
+    locations: list[dict] = []
+    location_addresses: set[str] = set()
+    for row in config.get("locations", []):
+        address = _text(row.get("address"), limit=200)
+        if not address or address in location_addresses:
+            continue
+        location_addresses.add(address)
+        locations.append(
+            {
+                "address": address,
+                "emoji": _text(row.get("emoji"), limit=16) or None,
+                "note": _text(row.get("note"), limit=255),
+            }
+        )
+
+    questions: list[str] = []
+    seen_questions: set[str] = set()
+    for row in config.get("questions", []):
+        question = _text(row.get("question"), limit=300)
+        if question and question not in seen_questions:
+            questions.append(question)
+            seen_questions.add(question)
+
+    return {
+        "statuses": statuses,
+        "locations": locations,
+        "questions": questions,
+        "weather": WEATHER_OPTIONS,
+        "privacy": {
+            "show_location_address": bool(config.get("show_location_address")),
+            "show_location_note": bool(config.get("show_location_note")),
+            "location_public": bool(config.get("location_public")),
+        },
+    }
+
+
+def _location_emojis(config: dict) -> tuple[dict[str, str], dict[str, str]]:
+    """从常用地点配置中提取地址与唯一备注到 Emoji 的映射"""
+    by_address: dict[str, str] = {}
+    by_note: dict[str, str] = {}
+    duplicate_notes: set[str] = set()
+    for row in config.get("locations", []):
+        address = _text(row.get("address"), limit=200)
+        emoji = _text(row.get("emoji"), limit=16)
+        note = _text(row.get("note"), limit=255)
+        if not emoji:
+            continue
+        if address:
+            by_address.setdefault(address, emoji)
+        if note:
+            if note in by_note:
+                duplicate_notes.add(note)
+            by_note[note] = emoji
+    for note in duplicate_notes:
+        by_note.pop(note, None)
+    return by_address, by_note
+
+
+def _diary_view(
+    entry: DiaryEntry,
+    *,
+    user: User | None,
+    privacy: dict | None = None,
+    location_emojis: tuple[dict[str, str], dict[str, str]] | None = None,
+) -> dict:
+    """序列化日记, 并按当前访问者裁剪地点信息"""
+    payload = DiaryOut.model_validate(entry).model_dump()
+    is_manager = user is not None and Perm.DIARY_MANAGE in user.permission_codes
+    if not is_manager and privacy is not None:
+        can_read_location = bool(privacy.get("location_public"))
+        if not can_read_location or not privacy.get("show_location_address"):
+            payload["location_address"] = None
+        if not can_read_location or not privacy.get("show_location_note"):
+            payload["location_note"] = None
+    address = payload.get("location_address")
+    note = payload.get("location_note")
+    by_address, by_note = location_emojis or ({}, {})
+    emoji = by_address.get(address) if address else None
+    if not emoji and note:
+        emoji = by_note.get(note)
+    payload["location_emoji"] = emoji
+    return payload
+
+
+def _weather_meta(code: str | None) -> dict | None:
+    """按天气代码查找展示信息"""
+    return next((item for item in WEATHER_OPTIONS if item["value"] == code), None)
+
+
+def _diary_context_html(entry: DiaryEntry) -> str:
+    """导出 HTML 时展示日记情境"""
+    items: list[str] = []
+    statuses = [item for item in (entry.statuses or []) if isinstance(item, dict) and item.get("text")]
+    if statuses:
+        parts = []
+        for item in statuses:
+            emoji = html.escape(str(item.get("emoji") or ""))
+            text = html.escape(str(item.get("text") or ""))
+            image_url = html.escape(str(item.get("image_url") or ""), quote=True)
+            icon = f"<img src='{image_url}' alt='' width='16' height='16'>" if image_url else emoji
+            parts.append(f"{icon} {text}".strip())
+        items.append(f"<dt>状态</dt><dd>{' · '.join(parts)}</dd>")
+    weather = _weather_meta(entry.weather)
+    if weather:
+        items.append(
+            f"<dt>天气</dt><dd>{html.escape(str(weather['emoji']))} "
+            f"{html.escape(str(weather['label']))}</dd>"
+        )
+    if entry.location_address or entry.location_note:
+        location_parts = [
+            html.escape(value) for value in (entry.location_address, entry.location_note) if value
+        ]
+        items.append(f"<dt>地点</dt><dd>{' · '.join(location_parts)}</dd>")
+    return f"<dl class='diary-context'>{''.join(items)}</dl>" if items else ""
 
 
 def _diary_to_markdown(entry: DiaryEntry) -> str:
@@ -40,6 +250,17 @@ def _diary_to_markdown(entry: DiaryEntry) -> str:
         [
             ("date", entry.entry_date.strftime("%Y-%m-%d")),
             ("created_at", entry.created_at.strftime("%Y-%m-%d %H:%M:%S")),
+            ("statuses", entry.statuses or []),
+            ("weather", entry.weather),
+            (
+                "location",
+                {
+                    "address": entry.location_address,
+                    "note": entry.location_note,
+                }
+                if entry.location_address or entry.location_note
+                else None,
+            ),
         ]
     )
     lines.append("")
@@ -50,9 +271,11 @@ def _diary_to_markdown(entry: DiaryEntry) -> str:
 def _diary_to_html(entry: DiaryEntry) -> str:
     """将日记序列化为完整 HTML 文档"""
     content = entry.content_html or render_markdown(entry.content_md)
+    context = _diary_context_html(entry)
     return (
         "<!DOCTYPE html>\n<html lang='zh-CN'>\n<head>\n<meta charset='utf-8'>\n"
-        f"<title>{entry.entry_date.strftime('%Y-%m-%d')} 日记</title>\n</head>\n<body>\n{content}\n</body>\n</html>"
+        f"<title>{entry.entry_date.strftime('%Y-%m-%d')} 日记</title>\n</head>\n<body>\n"
+        f"{context}\n{content}\n</body>\n</html>"
     )
 
 
@@ -76,8 +299,45 @@ def _parse_diary_datetime(value: object) -> datetime | None:
         return None
 
 
+def _parse_import_statuses(value: object) -> list[dict]:
+    """解析导入文件里的状态快照"""
+    raw = value
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(raw, list):
+        return []
+    statuses: list[DiaryStatus] = []
+    for item in raw:
+        try:
+            if isinstance(item, str):
+                statuses.append(DiaryStatus(text=item))
+            elif isinstance(item, dict):
+                statuses.append(DiaryStatus.model_validate(item))
+        except (TypeError, ValueError):
+            continue
+    return _normalize_statuses(statuses)
+
+
+def _parse_import_location(value: object) -> tuple[str | None, str | None]:
+    """解析导入文件里的地点对象"""
+    raw = value
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            return None, None
+    if not isinstance(raw, dict):
+        return None, None
+    address = _text(raw.get("address"), limit=200) or None
+    note = _text(raw.get("note"), limit=255) or None
+    return address, note
+
+
 def _parse_diary_import(filename: str, content: str) -> dict | None:
-    """解析导入内容, 返回 {body, entry_date, created_at}; 正文为空返回 None"""
+    """解析导入内容, 返回正文, 日期与情境快照; 正文为空返回 None"""
     meta, body = parse_frontmatter(content)
     body = body.strip()
     if not body:
@@ -86,10 +346,16 @@ def _parse_diary_import(filename: str, content: str) -> dict | None:
     if entry_date is None:
         match = _DATE_PREFIX_RE.match(filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1])
         entry_date = _parse_diary_date(match.group(1)) if match else None
+    location_address, location_note = _parse_import_location(meta.get("location"))
+    weather = _text(meta.get("weather")) or None
     return {
         "body": body,
         "entry_date": entry_date or date.today(),
         "created_at": _parse_diary_datetime(meta.get("created_at")),
+        "statuses": _parse_import_statuses(meta.get("statuses")),
+        "weather": weather if weather in WEATHER_CODES else None,
+        "location_address": location_address,
+        "location_note": location_note,
     }
 
 
@@ -106,6 +372,10 @@ def _create_diary(
         content_md=body,
         content_html=render_markdown(body),
         entry_date=plan["entry_date"],
+        statuses=plan.get("statuses") or None,
+        weather=plan.get("weather"),
+        location_address=plan.get("location_address"),
+        location_note=plan.get("location_note"),
     )
     if plan["created_at"] is not None:
         entry.created_at = plan["created_at"]
@@ -130,7 +400,7 @@ def _diary_import_label(plan: dict) -> str:
 def list_diaries(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    _user: User | None = Depends(permission_or_module_public(Perm.DIARY_MANAGE, "diary")),
+    user: User | None = Depends(permission_or_module_public(Perm.DIARY_MANAGE, "diary")),
     db: Session = Depends(get_db),
 ):
     """日记列表(按日期倒序)
@@ -140,7 +410,91 @@ def list_diaries(
     query = db.query(DiaryEntry).order_by(
         DiaryEntry.entry_date.desc(), DiaryEntry.created_at.desc()
     )
-    return ok(paginate(query, page, page_size, DiaryOut))
+    payload = paginate(query, page, page_size)
+    config = module_config(db, _diary_spec())
+    location_emojis = _location_emojis(config)
+    privacy = {
+        "show_location_address": bool(config.get("show_location_address")),
+        "show_location_note": bool(config.get("show_location_note")),
+        "location_public": bool(config.get("location_public")),
+    }
+    payload["items"] = [
+        _diary_view(entry, user=user, privacy=privacy, location_emojis=location_emojis)
+        for entry in payload["items"]
+    ]
+    return ok(payload)
+
+
+@router.get("/options", response_model=dict)
+def get_diary_options(
+    _: User = Depends(require_permission(Perm.DIARY_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    """获取写日记所需的状态、地点、问题与地点展示配置"""
+    return ok(_diary_options(db))
+
+
+@router.post("/options/statuses", response_model=dict)
+def create_status_option(
+    data: DiaryStatusOptionIn,
+    request: Request,
+    user: User = Depends(require_permission(Perm.DIARY_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    """在日记编辑器中快速新增状态选项"""
+    text = data.text.strip()
+    emoji = _text(data.emoji) or None
+    image_url = _normalize_image_url(data.image_url)
+    if not emoji and not image_url:
+        raise HTTPException(status_code=400, detail="请选择 Emoji 或上传状态图标")
+
+    spec = _diary_spec()
+    config = module_config(db, spec)
+    rows = list(config.get("status_options", []))
+    if any(_text(row.get("text")) == text for row in rows):
+        raise HTTPException(status_code=400, detail="状态选项已存在")
+    rows.append({"text": text, "emoji": emoji or "", "image_url": image_url or ""})
+    set_module_config(db, spec, {"status_options": rows})
+    db.commit()
+    write_operation_log(
+        db,
+        request=request,
+        user=user,
+        module="diary",
+        action="create_status_option",
+        detail={"text": text},
+    )
+    return ok(_diary_options(db), "状态选项已添加")
+
+
+@router.post("/options/locations", response_model=dict)
+def create_location_option(
+    data: DiaryLocationOptionIn,
+    request: Request,
+    user: User = Depends(require_permission(Perm.DIARY_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    """在日记编辑器中快速新增地点选项"""
+    address = data.address.strip()
+    emoji = _text(data.emoji, limit=16) or None
+    note = _text(data.note)
+    spec = _diary_spec()
+    config = module_config(db, spec)
+    rows = list(config.get("locations", []))
+    if any(_text(row.get("address")) == address for row in rows):
+        raise HTTPException(status_code=400, detail="地点地址已存在")
+    rows.append({"address": address, "emoji": emoji or "", "note": note})
+    set_module_config(db, spec, {"locations": rows})
+    db.commit()
+    write_operation_log(
+        db,
+        request=request,
+        user=user,
+        module="diary",
+        action="create_location_option",
+        detail={"address": address},
+    )
+    return ok(_diary_options(db), "地点已添加")
 
 
 @router.get("/export", response_model=None)
@@ -240,6 +594,10 @@ def create_diary(
         content_md=data.content_md,
         content_html=render_markdown(data.content_md),
         entry_date=data.entry_date or date.today(),
+        statuses=_normalize_statuses(data.statuses) or None,
+        weather=data.weather,
+        location_address=_text(data.location_address) or None,
+        location_note=_text(data.location_note) or None,
     )
     db.add(entry)
     db.commit()
@@ -271,6 +629,15 @@ def update_diary(
     entry.content_html = render_markdown(data.content_md)
     if data.entry_date:
         entry.entry_date = data.entry_date
+    fields = data.model_fields_set
+    if "statuses" in fields:
+        entry.statuses = _normalize_statuses(data.statuses) or None
+    if "weather" in fields:
+        entry.weather = data.weather
+    if "location_address" in fields:
+        entry.location_address = _text(data.location_address) or None
+    if "location_note" in fields:
+        entry.location_note = _text(data.location_note) or None
     db.commit()
     write_operation_log(
         db,

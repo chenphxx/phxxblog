@@ -3,10 +3,23 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Close } from '@element-plus/icons-vue'
 import { contributionsApi, diaryApi } from '@/api'
-import type { ContributionPoint, DiaryEntry } from '@/types'
+import type
+{
+    ContributionPoint,
+    DiaryContextValue,
+    DiaryEditorOptions,
+    DiaryEntry,
+    DiaryLocationOption,
+    DiaryPayload,
+    DiaryStatus,
+} from '@/types'
 import MarkdownView from '@/components/MarkdownView.vue'
 import VditorEditor from '@/components/VditorEditor.vue'
 import ContributionsChart from '@/components/ContributionsChart.vue'
+import DiaryContextBadges from '@/components/diary/DiaryContextBadges.vue'
+import DiaryContextEditor from '@/components/diary/DiaryContextEditor.vue'
+import DiaryQuickAddDialog from '@/components/diary/DiaryQuickAddDialog.vue'
+import DiaryWritingGuide from '@/components/diary/DiaryWritingGuide.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useModulesStore } from '@/stores/modules'
 import ImportExportDialogs from '@/components/ImportExportDialogs.vue'
@@ -21,7 +34,19 @@ const saving = ref(false)
 const editingId = ref<number | null>(null)
 const previewVisible = ref(false)
 const previewEntry = ref<DiaryEntry | null>(null)
-const form = ref({ content_md: '', entry_date: today() })
+const editorOptions = ref<DiaryEditorOptions | null>(null)
+const quickAddVisible = ref(false)
+const quickAddKind = ref<'status' | 'location'>('status')
+const contextTouched = ref(false)
+const form = ref<DiaryPayload>(
+{
+    content_md: '',
+    entry_date: today(),
+    statuses: [],
+    weather: null,
+    location_address: null,
+    location_note: null,
+})
 const contributionYear = ref<number | null>(null)
 const modules = useModulesStore()
 const auth = useAuthStore()
@@ -245,11 +270,105 @@ async function loadContributions()
 watch(contributionYear, loadContributions)
 watch(groupsList, observeMasonryCards, { flush: 'post' })
 
+function contextFromEntry(entry?: DiaryEntry): DiaryContextValue
+{
+    return {
+        statuses: (entry?.statuses ?? []).map((item) => ({ ...item })),
+        weather: entry?.weather ?? null,
+        location_address: entry?.location_address ?? null,
+        location_note: entry?.location_note ?? null,
+    }
+}
+
+function contextForDate(value: string): DiaryContextValue
+{
+    return contextFromEntry(entries.value.find((entry) => entry.entry_date === value))
+}
+
+/** 用户修改任一情境字段后, 切换日期不再自动覆盖 */
+function updateContext(value: DiaryContextValue)
+{
+    contextTouched.value = true
+    form.value.statuses = value.statuses
+    form.value.weather = value.weather
+    form.value.location_address = value.location_address
+    form.value.location_note = value.location_note
+}
+
+async function loadEditorOptions()
+{
+    if (!canManage.value) return
+    editorOptions.value = await diaryApi.options()
+}
+
+function openQuickAdd(kind: 'status' | 'location')
+{
+    quickAddKind.value = kind
+    quickAddVisible.value = true
+}
+
+function onStatusCreated(status: DiaryStatus, options: DiaryEditorOptions)
+{
+    editorOptions.value = options
+    updateContext
+    ({
+        statuses: [...form.value.statuses, status],
+        weather: form.value.weather,
+        location_address: form.value.location_address,
+        location_note: form.value.location_note,
+    })
+}
+
+function onLocationCreated(location: DiaryLocationOption, options: DiaryEditorOptions)
+{
+    editorOptions.value = options
+    updateContext
+    ({
+        statuses: form.value.statuses,
+        weather: form.value.weather,
+        location_address: location.address,
+        location_note: location.note ?? null,
+    })
+}
+
+function insertQuestion(question: string)
+{
+    editorRef.value?.insertValue(`\n> ${question}\n\n`)
+}
+
+watch
+(
+    () => form.value.entry_date,
+    (value) =>
+    {
+        if (!dialog.value || editingId.value || contextTouched.value) return
+        Object.assign(form.value, contextForDate(value))
+    },
+)
+
+watch
+(
+    canManage,
+    (enabled) =>
+    {
+        if (enabled) void loadEditorOptions()
+    },
+    { immediate: true },
+)
+
 function openCreate()
 {
     editingId.value = null
-    form.value = { content_md: '', entry_date: today() }
+    const entryDate = today()
+    form.value =
+    {
+        content_md: '',
+        entry_date: entryDate,
+        ...contextForDate(entryDate),
+    }
+    contextTouched.value = false
     dialog.value = true
+    if (canManage.value) void loadEditorOptions()
 }
 
 function openPreview(entry: DiaryEntry)
@@ -288,8 +407,15 @@ function editPreview()
 function openEdit(entry: DiaryEntry)
 {
     editingId.value = entry.id
-    form.value = { content_md: entry.content_md, entry_date: entry.entry_date }
+    form.value =
+    {
+        content_md: entry.content_md,
+        entry_date: entry.entry_date,
+        ...contextFromEntry(entry),
+    }
+    contextTouched.value = true
     dialog.value = true
+    if (canManage.value) void loadEditorOptions()
 }
 
 async function save()
@@ -304,7 +430,7 @@ async function save()
     saving.value = true
     try
     {
-        const payload = { ...form.value, content_md: content }
+        const payload: DiaryPayload = { ...form.value, content_md: content }
         if (editingId.value)
         {
             await diaryApi.update(editingId.value, payload)
@@ -430,6 +556,14 @@ onBeforeUnmount(() =>
                                     @keydown.enter.self.prevent="openPreview(entry)"
                                     @keydown.space.self.prevent="openPreview(entry)"
                                 >
+                                    <DiaryContextBadges
+                                        :statuses="entry.statuses"
+                                        :weather="entry.weather"
+                                        :location-address="entry.location_address"
+                                        :location-note="entry.location_note"
+                                        :location-emoji="entry.location_emoji"
+                                        :privacy="editorOptions?.privacy"
+                                    />
                                     <MarkdownView :content="entry.content_md" eager-images />
                                 </div>
                             </article>
@@ -491,17 +625,48 @@ onBeforeUnmount(() =>
 
             <div v-if="previewEntry" class="diary-preview-body">
                 <div class="diary-preview-content">
+                    <DiaryContextBadges
+                        :statuses="previewEntry.statuses"
+                        :weather="previewEntry.weather"
+                        :location-address="previewEntry.location_address"
+                        :location-note="previewEntry.location_note"
+                        :location-emoji="previewEntry.location_emoji"
+                        :privacy="editorOptions?.privacy"
+                        detailed
+                    />
                     <MarkdownView :content="previewEntry.content_md" />
                 </div>
             </div>
         </el-dialog>
 
         <!-- 新增/编辑对话框 -->
-        <el-dialog v-model="dialog" :title="editingId ? '编辑日记' : '新增日记'" width="860px" top="5vh">
-            <el-form label-position="top">
-                <el-form-item label="日期">
-                    <el-date-picker v-model="form.entry_date" type="date" value-format="YYYY-MM-DD" />
-                </el-form-item>
+        <el-dialog
+            v-model="dialog"
+            class="diary-edit-dialog"
+            modal-class="diary-edit-modal"
+            :title="editingId ? '编辑日记' : '新增日记'"
+            width="min(980px, calc(100vw - 32px))"
+            top="4vh"
+            append-to-body
+            :lock-scroll="false"
+        >
+            <el-form label-position="top" class="diary-edit-form">
+                <div class="diary-edit-context">
+                    <el-form-item label="日期">
+                        <el-date-picker v-model="form.entry_date" type="date" value-format="YYYY-MM-DD" />
+                    </el-form-item>
+                    <DiaryContextEditor
+                        :model-value="form"
+                        :options="editorOptions"
+                        @update:model-value="updateContext"
+                        @quick-add-status="openQuickAdd('status')"
+                        @quick-add-location="openQuickAdd('location')"
+                    />
+                </div>
+                <DiaryWritingGuide
+                    :questions="editorOptions?.questions ?? []"
+                    @select="insertQuestion"
+                />
                 <el-form-item label="内容(Markdown, 支持图片/视频/附件/链接)">
                     <VditorEditor ref="editorRef" v-model="form.content_md" :height="360" />
                 </el-form-item>
@@ -511,6 +676,13 @@ onBeforeUnmount(() =>
                 <el-button type="primary" :loading="saving" @click="save">保存</el-button>
             </template>
         </el-dialog>
+
+        <DiaryQuickAddDialog
+            v-model="quickAddVisible"
+            :kind="quickAddKind"
+            @status-created="onStatusCreated"
+            @location-created="onLocationCreated"
+        />
     </div>
 </template>
 
@@ -801,6 +973,44 @@ onBeforeUnmount(() =>
 {
     background: color-mix(in srgb, var(--danger) 9%, transparent);
     color: var(--danger);
+}
+.diary-edit-form
+{
+    min-width: 0;
+}
+
+/* 编辑期间固定背景, 内容超过视口时只滚动弹窗正文 */
+:global(.diary-edit-modal)
+{
+    overscroll-behavior: contain;
+}
+:global(.diary-edit-dialog)
+{
+    display: flex;
+    max-height: 92vh;
+    flex-direction: column;
+    overflow: hidden;
+}
+:global(.diary-edit-dialog .el-dialog__header),
+:global(.diary-edit-dialog .el-dialog__footer)
+{
+    flex: 0 0 auto;
+}
+:global(.diary-edit-dialog .el-dialog__body)
+{
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.diary-edit-context
+{
+    display: flex;
+    flex-direction: column;
+}
+.diary-edit-context > .el-form-item
+{
+    max-width: 220px;
 }
 .diary-content
 {

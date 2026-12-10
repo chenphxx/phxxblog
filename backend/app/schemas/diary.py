@@ -1,8 +1,41 @@
 """日记模型"""
 
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+DiaryWeather = Literal[
+    "sunny",
+    "partly_cloudy",
+    "overcast",
+    "light_rain",
+    "heavy_rain",
+    "thunderstorm",
+    "snow",
+    "fog",
+    "windy",
+]
+
+
+class DiaryStatus(BaseModel):
+    """日记中的状态快照"""
+
+    text: str = Field(min_length=1, max_length=20)
+    emoji: str | None = Field(default=None, max_length=16)
+    image_url: str | None = Field(default=None, max_length=255)
+
+
+class DiaryStatusOptionIn(DiaryStatus):
+    """后台或日记页快速新增的状态选项"""
+
+
+class DiaryLocationOptionIn(BaseModel):
+    """后台或日记页快速新增的地点选项"""
+
+    address: str = Field(min_length=1, max_length=200)
+    emoji: str | None = Field(default=None, max_length=16)
+    note: str | None = Field(default=None, max_length=255)
 
 
 class DiaryIn(BaseModel):
@@ -10,6 +43,10 @@ class DiaryIn(BaseModel):
 
     content_md: str = Field(min_length=1, max_length=50000)
     entry_date: date | None = None
+    statuses: list[DiaryStatus] | None = Field(default=None, max_length=12)
+    weather: DiaryWeather | None = None
+    location_address: str | None = Field(default=None, max_length=200)
+    location_note: str | None = Field(default=None, max_length=255)
 
 
 class DiaryOut(BaseModel):
@@ -22,5 +59,10 @@ class DiaryOut(BaseModel):
     content_md: str
     content_html: str | None = None
     entry_date: date
+    statuses: list[DiaryStatus] | None = None
+    weather: DiaryWeather | None = None
+    location_address: str | None = None
+    location_note: str | None = None
+    location_emoji: str | None = None
     created_at: datetime
     updated_at: datetime

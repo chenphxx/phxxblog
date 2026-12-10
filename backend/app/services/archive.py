@@ -209,7 +209,10 @@ def parse_frontmatter(content: str) -> tuple[dict, str]:
                 value = json.loads(value)
             except Exception:
                 pass
-        elif value.startswith("[") and value.endswith("]"):
+        elif (
+            (value.startswith("[") and value.endswith("]"))
+            or (value.startswith("{") and value.endswith("}"))
+        ):
             try:
                 value = json.loads(value)
             except Exception:
@@ -222,7 +225,7 @@ def frontmatter_lines(pairs: list[tuple[str, object]]) -> list[str]:
     """生成 YAML frontmatter 行(字符串加引号保证可被 JSON 解析还原)"""
     lines = ["---"]
     for key, value in pairs:
-        if isinstance(value, (str, list)):
+        if isinstance(value, (str, list, dict)):
             lines.append(f"{key}: {json.dumps(value, ensure_ascii=False)}")
         elif value is not None:
             lines.append(f"{key}: {value}")
