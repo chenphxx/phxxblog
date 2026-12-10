@@ -4,6 +4,7 @@ import { Delete } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import MarkdownView from '@/components/MarkdownView.vue'
 import type { ConfigRow, ModuleSettingSpec, ModuleSettingValue } from '@/types'
+import { EMOJI_OPTIONS } from '@/utils/emojiOptions'
 import { rowsOf, textOf } from '@/utils/moduleConfig'
 import { countWords } from '@/utils/textStats'
 
@@ -33,6 +34,12 @@ const COLUMN_LABELS: Record<string, string> =
     name: '名称',
     url: '链接(https://...)',
     icon: '图标(选填)',
+    text: '状态文案',
+    emoji: 'Emoji',
+    image_url: '图标 URL(选填)',
+    address: '地址',
+    note: '备注',
+    question: '问题',
 }
 
 /** 多行文本是否切到渲染预览(与原先系统设置页的 README 编辑一致) */
@@ -133,14 +140,33 @@ function removeRow(index: number)
         <div v-else-if="setting.kind === 'rows'" class="rows-editor">
             <div v-for="(row, index) in rows" :key="index" class="rows-row">
                 <span class="rows-index">{{ index + 1 }}</span>
-                <el-input
-                    v-for="column in setting.columns"
-                    :key="column"
-                    class="rows-input"
-                    :model-value="cellOf(row, column)"
-                    :placeholder="columnLabel(column)"
-                    @update:model-value="(next: string) => updateCell(index, column, next)"
-                />
+                <template v-for="column in setting.columns" :key="column">
+                    <el-select
+                        v-if="column === 'emoji'"
+                        class="rows-select"
+                        :model-value="cellOf(row, column)"
+                        :placeholder="columnLabel(column)"
+                        :aria-label="columnLabel(column)"
+                        popper-class="emoji-select-popper"
+                        :fit-input-width="false"
+                        filterable
+                        allow-create
+                        default-first-option
+                        clearable
+                        @update:model-value="(next: string | undefined) => updateCell(index, column, next ?? '')"
+                    >
+                        <el-option v-for="emoji in EMOJI_OPTIONS" :key="emoji" :label="emoji" :value="emoji">
+                            <span class="emoji-option">{{ emoji }}</span>
+                        </el-option>
+                    </el-select>
+                    <el-input
+                        v-else
+                        class="rows-input"
+                        :model-value="cellOf(row, column)"
+                        :placeholder="columnLabel(column)"
+                        @update:model-value="(next: string) => updateCell(index, column, next)"
+                    />
+                </template>
                 <el-button class="rows-remove" text :icon="Delete" title="删除这一行" @click="removeRow(index)" />
             </div>
             <el-button size="small" @click="addRow">添加一行</el-button>
@@ -230,6 +256,59 @@ function removeRow(index: number)
 .rows-row .el-input
 {
     flex: 1 1 auto;
+}
+
+.rows-row .el-select
+{
+    flex: 1 1 auto;
+    min-width: 92px;
+}
+
+.emoji-option
+{
+    font-size: 20px;
+    line-height: 1;
+}
+
+/* Emoji 选项使用固定宽度网格, 长列表无需一列一列地滚动查找 */
+:global(.emoji-select-popper)
+{
+    max-width: calc(100vw - 24px);
+}
+
+:global(.emoji-select-popper .el-select-dropdown__list)
+{
+    display: grid;
+    grid-template-columns: repeat(8, 34px);
+    gap: 5px;
+    padding: 10px;
+}
+
+:global(.emoji-select-popper .el-select-dropdown__item)
+{
+    display: flex;
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: var(--radius-chip);
+    font-size: 20px;
+    line-height: 1;
+}
+
+:global(.emoji-select-popper .el-select-dropdown__item.is-hovering)
+{
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+@media (max-width: 360px)
+{
+    :global(.emoji-select-popper .el-select-dropdown__list)
+    {
+        grid-template-columns: repeat(7, 34px);
+    }
 }
 
 /* 每行常驻一个红色"删除"整屏都是噪音, 默认灰, 鼠标移到该行才变红 */
