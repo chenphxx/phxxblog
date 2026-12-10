@@ -468,6 +468,7 @@ function onLocationCreated(location: DiaryLocationOption, options: DiaryEditorOp
 
 function insertQuestion(question: string)
 {
+    // Vditor 的即时渲染模式会将该 Markdown 标题显示为 H3 节点
     editorRef.value?.insertValue(`\n### ${question}\n\n`)
 }
 
