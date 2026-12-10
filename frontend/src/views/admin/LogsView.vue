@@ -5,6 +5,7 @@ import type { OperationLog } from '@/types'
 import ListPager from '@/components/ListPager.vue'
 import { usePagedList } from '@/composables/usePagedList'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 
 const moduleFilter = ref('')
 /** 列表分页与取数; 换筛选条件时调 reset() 回到第 1 页 */
@@ -26,8 +27,8 @@ const
     <div>
         <AdminPageHeader title="操作日志" />
 
-        <div class="admin-toolbar">
-            <div class="admin-toolbar-filters">
+        <AdminPageToolbar>
+            <template #filters>
                 <el-input
                     v-model="moduleFilter"
                     placeholder="按模块筛选(post/user/comment...)"
@@ -35,8 +36,8 @@ const
                     @keyup.enter="reset()"
                     @clear="reset()"
                 />
-            </div>
-        </div>
+            </template>
+        </AdminPageToolbar>
 
         <div class="card">
             <el-table v-loading="loading" :data="logs">

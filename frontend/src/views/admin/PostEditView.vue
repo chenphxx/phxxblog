@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { usePostEditor } from '@/composables/usePostEditor'
 import PostFormFields from '@/components/PostFormFields.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 
 const router = useRouter()
 const formRef = ref<InstanceType<typeof PostFormFields> | null>(null)
@@ -31,14 +32,14 @@ function save(targetStatus?: number)
         <template v-else-if="!editor.checkingAccess">
             <AdminPageHeader :title="editor.isEdit ? '编辑文章' : '新建文章'" />
 
-            <div class="admin-toolbar">
-                <div class="admin-toolbar-actions">
+            <AdminPageToolbar actions-label="文章编辑操作">
+                <template #actions>
                     <el-button @click="editor.cancel">取消</el-button>
                     <el-button :loading="editor.saving" @click="save(0)">存草稿</el-button>
                     <el-button type="primary" :loading="editor.saving" @click="save()">保存</el-button>
                     <el-button v-if="editor.isEdit" type="danger" plain @click="editor.removePost">删除</el-button>
-                </div>
-            </div>
+                </template>
+            </AdminPageToolbar>
 
             <div class="card edit-card">
                 <PostFormFields ref="formRef" :editor="editor" />

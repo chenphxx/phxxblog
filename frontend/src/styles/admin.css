@@ -548,14 +548,6 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
     line-height: 1.15;
 }
 
-.admin-page-actions
-{
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: var(--admin-control-gap);
-}
-
 /* 兼容尚未迁移到 AdminPageHeader 的页面 */
 .admin-main > div > h2:first-child,
 .admin-main > h2:first-child
@@ -869,7 +861,6 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
  * 以下容器都自行控制间距, 统一清掉 Element Plus 给相邻按钮追加的左外边距,
  * 避免出现 "容器 gap + 组件 margin" 的叠加间距
  */
-.admin-shell .admin-page-actions > .el-button + .el-button,
 .admin-button-group > .el-button + .el-button,
 .admin-shell .admin-toolbar-filters > .el-button + .el-button,
 .admin-shell .admin-toolbar-actions > .el-button + .el-button,
@@ -1557,12 +1548,6 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
         font-size: 23px;
     }
 
-    .admin-page-actions
-    {
-        width: 100%;
-        flex-wrap: wrap;
-    }
-
     .admin-header-context
     {
         display: none;
@@ -1718,11 +1703,6 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
         width: 34px;
         justify-content: center;
         padding: 0;
-    }
-
-    .admin-page-actions .el-button
-    {
-        flex: 1;
     }
 
     .login-brand-panel

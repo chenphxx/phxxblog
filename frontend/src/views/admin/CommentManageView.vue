@@ -6,6 +6,7 @@ import type { CommentItem } from '@/types'
 import ListPager from '@/components/ListPager.vue'
 import { usePagedList } from '@/composables/usePagedList'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 
 const statusFilter = ref<number | undefined>(undefined)
 const selected = ref<CommentItem[]>([])
@@ -110,8 +111,8 @@ async function batchRemove()
     <div>
         <AdminPageHeader title="评论管理" />
 
-        <div class="admin-toolbar">
-            <div class="admin-button-group admin-toolbar-filters" role="group" aria-label="按评论状态筛选">
+        <AdminPageToolbar filters-label="按评论状态筛选">
+            <template #filters>
                 <el-button
                     :type="statusFilter === undefined ? 'primary' : undefined"
                     :aria-pressed="statusFilter === undefined"
@@ -136,8 +137,8 @@ async function batchRemove()
                     @click="setStatusFilter(2)"
                     >回收站</el-button
                 >
-            </div>
-        </div>
+            </template>
+        </AdminPageToolbar>
 
         <div class="card">
             <div v-if="selected.length" class="batch-bar">

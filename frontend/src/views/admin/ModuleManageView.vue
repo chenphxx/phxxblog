@@ -6,6 +6,7 @@ import { modulesApi } from '@/api'
 import { useModulesStore } from '@/stores/modules'
 import type { ModuleInfo } from '@/types'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 
 /**
  * @brief 后台 - 模块管理
@@ -129,15 +130,15 @@ onMounted(load)
     <div v-loading="loading">
         <AdminPageHeader title="模块管理" />
 
-        <div class="admin-toolbar">
-            <div class="admin-toolbar-filters">
+        <AdminPageToolbar>
+            <template #filters>
                 <span v-if="dirtyIds.length" class="muted">有 {{ dirtyIds.length }} 项未保存的改动</span>
-            </div>
-            <div class="admin-toolbar-actions">
+            </template>
+            <template #actions>
                 <el-button :icon="Refresh" :loading="loading" @click="load">重新载入</el-button>
                 <el-button type="primary" :loading="saving" :disabled="!dirtyIds.length" @click="save">保存</el-button>
-            </div>
-        </div>
+            </template>
+        </AdminPageToolbar>
 
         <section v-for="group in groups" :key="group.key" class="card module-group">
             <h3>{{ group.name }}</h3>

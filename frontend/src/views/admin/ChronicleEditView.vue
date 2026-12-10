@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { chronicleApi, mediaApi } from '@/api'
 import VditorEditor from '@/components/VditorEditor.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { hasPermission } from '@/utils/permission'
 import { POST_STATUS_TEXT } from '@/utils/postStatus'
@@ -167,14 +168,14 @@ async function remove()
         <template v-else-if="!checkingAccess && !loading">
             <AdminPageHeader :title="isEdit ? '编辑纪事' : '新建纪事'" />
 
-            <div class="admin-toolbar">
-                <div class="admin-toolbar-actions">
+            <AdminPageToolbar actions-label="纪事编辑操作">
+                <template #actions>
                     <el-button @click="router.push('/admin/chronicles')">取消</el-button>
                     <el-button :loading="saving" @click="save(0)">存草稿</el-button>
                     <el-button type="primary" :loading="saving" @click="save()">保存</el-button>
                     <el-button v-if="isEdit" type="danger" plain @click="remove">删除</el-button>
-                </div>
-            </div>
+                </template>
+            </AdminPageToolbar>
 
             <div class="card edit-card">
                 <el-form label-position="top">

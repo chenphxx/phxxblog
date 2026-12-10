@@ -2,8 +2,7 @@
 /**
  * @brief 管理后台统一页面标题
  *
- * 标题与右侧操作在同一个信息层级中展示; 列表页的筛选与批量操作仍由
- * 页面下方的工具栏承载, 避免标题行堆叠过多控件
+ * 只承载页面标题与层级信息; 筛选和页面操作统一由下方的 AdminPageToolbar 承载
  */
 defineProps
 <{
@@ -19,9 +18,6 @@ defineProps
         <div class="admin-page-heading">
             <span v-if="eyebrow" class="admin-page-eyebrow">{{ eyebrow }}</span>
             <h2>{{ title }}</h2>
-        </div>
-        <div v-if="$slots.actions" class="admin-page-actions">
-            <slot name="actions" />
         </div>
     </header>
 </template>

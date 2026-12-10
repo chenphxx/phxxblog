@@ -7,6 +7,7 @@ import ImportExportDialogs from '@/components/ImportExportDialogs.vue'
 import LazyImage from '@/components/LazyImage.vue'
 import ListPager from '@/components/ListPager.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 import { useImportExport } from '@/composables/useImportExport'
 import { usePagedList } from '@/composables/usePagedList'
 import type { ChronicleItem } from '@/types'
@@ -184,8 +185,8 @@ async function batchForceDelete()
     <div>
         <AdminPageHeader title="互联网纪事" />
 
-        <div class="admin-toolbar">
-            <div class="admin-button-group admin-toolbar-filters" role="group" aria-label="按纪事状态筛选">
+        <AdminPageToolbar filters-label="按纪事状态筛选">
+            <template #filters>
                 <el-button
                     :type="statusFilter === undefined ? 'primary' : undefined"
                     :aria-pressed="statusFilter === undefined"
@@ -200,14 +201,14 @@ async function batchForceDelete()
                     @click="setStatusFilter(index)"
                     >{{ text }}</el-button
                 >
-            </div>
-            <div class="admin-toolbar-actions">
+            </template>
+            <template #actions>
                 <el-input v-model="keyword" placeholder="搜索标题" clearable @keyup.enter="reset()" @clear="reset()" />
                 <el-button @click="reset()">搜索</el-button>
                 <el-button @click="io.importDialog = true">导入纪事</el-button>
                 <el-button type="primary" @click="router.push('/admin/chronicles/new')">新建纪事</el-button>
-            </div>
-        </div>
+            </template>
+        </AdminPageToolbar>
 
         <div class="card">
             <div v-if="selected.length" class="batch-bar">

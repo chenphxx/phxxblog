@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { authApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 
 const auth = useAuthStore()
 const profileForm = ref({ username: '', nickname: '' })
@@ -85,6 +86,14 @@ onMounted(async () =>
     <div>
         <AdminPageHeader title="个人资料" />
 
+        <AdminPageToolbar actions-label="资料保存操作">
+            <template #actions>
+                <el-button type="primary" :loading="savingProfile" @click="saveProfile">保存资料</el-button>
+                <el-button type="primary" :loading="savingEmail" @click="changeEmail">保存邮箱</el-button>
+                <el-button type="primary" :loading="savingPwd" @click="changePassword">修改密码</el-button>
+            </template>
+        </AdminPageToolbar>
+
         <div class="card" style="margin-bottom: 20px">
             <h3>账号信息</h3>
             <el-descriptions :column="2" border>
@@ -110,13 +119,11 @@ onMounted(async () =>
                     <el-form-item label="昵称">
                         <el-input v-model="profileForm.nickname" placeholder="昵称" />
                     </el-form-item>
-                    <el-button type="primary" :loading="savingProfile" @click="saveProfile">保存资料</el-button>
                 </el-form>
                 <el-form label-position="top" class="profile-edit-col">
                     <el-form-item label="新邮箱">
                         <el-input v-model="emailForm.email" :placeholder="auth.user?.email" />
                     </el-form-item>
-                    <el-button type="primary" :loading="savingEmail" @click="changeEmail">保存邮箱</el-button>
                 </el-form>
             </div>
         </div>
@@ -133,7 +140,6 @@ onMounted(async () =>
                 <el-form-item label="确认新密码">
                     <el-input v-model="passwordForm.confirm" type="password" show-password />
                 </el-form-item>
-                <el-button type="primary" :loading="savingPwd" @click="changePassword">修改密码</el-button>
             </el-form>
         </div>
     </div>

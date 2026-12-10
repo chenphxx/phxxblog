@@ -9,6 +9,7 @@ import MetaIcon from '@/components/MetaIcon.vue'
 import ListPager from '@/components/ListPager.vue'
 import ImportExportDialogs from '@/components/ImportExportDialogs.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 import { useImportExport } from '@/composables/useImportExport'
 import { usePagedList } from '@/composables/usePagedList'
 import { POST_STATUS_ORDERED, POST_STATUS_TEXT, POST_STATUS_TYPE } from '@/utils/postStatus'
@@ -184,8 +185,8 @@ async function batchForceDelete()
     <div>
         <AdminPageHeader title="文章管理" />
 
-        <div class="admin-toolbar">
-            <div class="admin-button-group admin-toolbar-filters" role="group" aria-label="按文章状态筛选">
+        <AdminPageToolbar filters-label="按文章状态筛选">
+            <template #filters>
                 <el-button
                     :type="statusFilter === undefined ? 'primary' : undefined"
                     :aria-pressed="statusFilter === undefined"
@@ -200,14 +201,14 @@ async function batchForceDelete()
                     @click="setStatusFilter(index)"
                     >{{ text }}</el-button
                 >
-            </div>
-            <div class="admin-toolbar-actions">
+            </template>
+            <template #actions>
                 <el-input v-model="keyword" placeholder="搜索标题" clearable @keyup.enter="reset()" @clear="reset()" />
                 <el-button @click="reset()">搜索</el-button>
                 <el-button @click="io.importDialog = true">导入文章</el-button>
                 <el-button type="primary" @click="router.push('/admin/posts/new')">新建文章</el-button>
-            </div>
-        </div>
+            </template>
+        </AdminPageToolbar>
 
         <div class="card">
             <div v-if="selected.length" class="batch-bar">

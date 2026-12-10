@@ -7,6 +7,7 @@ import LazyImage from '@/components/LazyImage.vue'
 import MediaPreview from '@/components/MediaPreview.vue'
 import ListPager from '@/components/ListPager.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 import { formatFileSize } from '@/utils/format'
 import { mediaGridMetrics } from '@/utils/mediaGrid'
 import { usePagedList } from '@/composables/usePagedList'
@@ -176,8 +177,8 @@ onBeforeUnmount(() =>
     <div class="media-page">
         <AdminPageHeader title="媒体库" />
 
-        <div class="admin-toolbar">
-            <div class="admin-toolbar-filters">
+        <AdminPageToolbar>
+            <template #filters>
                 <el-select
                     v-model="typeFilter"
                     placeholder="按类型筛选"
@@ -189,8 +190,8 @@ onBeforeUnmount(() =>
                     <el-option label="音频" value="audio" />
                     <el-option label="其他文件" value="file" />
                 </el-select>
-            </div>
-            <div class="admin-toolbar-actions">
+            </template>
+            <template #actions>
                 <el-button @click="selectAll">全选</el-button>
                 <el-button @click="invertSelect">反选</el-button>
                 <el-button :disabled="!selected.length" @click="downloadSelected"
@@ -201,8 +202,8 @@ onBeforeUnmount(() =>
                     上传文件
                 </label>
                 <el-button type="danger" :disabled="!selected.length" @click="removeSelected">删除选中</el-button>
-            </div>
-        </div>
+            </template>
+        </AdminPageToolbar>
 
         <div ref="gridRef" v-loading="loading" class="media-grid">
             <!-- 点卡片任意位置预览; 勾选框与操作按钮上的点击不冒泡到这里 -->

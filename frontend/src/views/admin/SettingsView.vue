@@ -8,6 +8,7 @@ import ModuleSettingField from './settings/ModuleSettingField.vue'
 import SiteBasicCard from './settings/SiteBasicCard.vue'
 import UploadCard from './settings/UploadCard.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 
 /** 单文件上传上限(MB)的默认值, 与后端 core/settings_schema.py 保持一致 */
 const UPLOAD_SIZE_DEFAULT_MB = 100
@@ -164,12 +165,16 @@ onMounted(load)
 
 <template>
     <div>
-        <AdminPageHeader title="系统设置">
-            <template #actions>
+        <AdminPageHeader title="系统设置" />
+
+        <AdminPageToolbar>
+            <template #filters>
                 <span v-if="dirty" class="muted">有未保存的修改</span>
+            </template>
+            <template #actions>
                 <el-button type="primary" :loading="saving" @click="save">保存设置</el-button>
             </template>
-        </AdminPageHeader>
+        </AdminPageToolbar>
 
         <div class="settings-cards">
             <SiteBasicCard :form="form" :uploading-icon="uploadingIcon" :upload-icon="uploadIcon" />

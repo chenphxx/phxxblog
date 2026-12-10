@@ -7,6 +7,7 @@ import ListPager from '@/components/ListPager.vue'
 import { useAuthStore } from '@/stores/auth'
 import { usePagedList } from '@/composables/usePagedList'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 
 const auth = useAuthStore()
 
@@ -138,8 +139,8 @@ async function resetPassword()
     <div>
         <AdminPageHeader title="用户管理" />
 
-        <div class="admin-toolbar">
-            <div class="admin-toolbar-actions">
+        <AdminPageToolbar>
+            <template #actions>
                 <el-input
                     v-model="keyword"
                     placeholder="搜索用户名/昵称/邮箱"
@@ -149,8 +150,8 @@ async function resetPassword()
                 />
                 <el-button @click="reset()">搜索</el-button>
                 <el-button type="primary" @click="openDialog()">新增用户</el-button>
-            </div>
-        </div>
+            </template>
+        </AdminPageToolbar>
 
         <div class="card">
             <el-table v-loading="loading" :data="users">

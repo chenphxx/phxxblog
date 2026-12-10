@@ -5,6 +5,7 @@ import { categoryApi, tagApi } from '@/api'
 import type { Category, Tag } from '@/types'
 import { chipStyle } from '@/utils/chipColor'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 
 const tab = ref('category')
 const categories = ref<Category[]>([])
@@ -144,19 +145,18 @@ onMounted(load)
     <div>
         <AdminPageHeader title="分类与标签" />
 
-        <!-- 页眉与其它后台页一致: 标题独占一行, 工具条左侧放说明, 右侧放主操作 -->
-        <div class="admin-toolbar">
-            <div class="admin-toolbar-filters">
+        <AdminPageToolbar>
+            <template #filters>
                 <span class="muted">
                     <template v-if="tab === 'category'">共 {{ categories.length }} 个分类</template>
                     <template v-else>共 {{ tags.length }} 个标签</template>
                 </span>
-            </div>
-            <div class="admin-toolbar-actions">
+            </template>
+            <template #actions>
                 <el-button v-if="tab === 'category'" type="primary" @click="openCategoryDialog()">新增分类</el-button>
                 <el-button v-else type="primary" @click="openTagDialog()">新增标签</el-button>
-            </div>
-        </div>
+            </template>
+        </AdminPageToolbar>
 
         <el-tabs v-model="tab">
             <el-tab-pane label="分类" name="category">

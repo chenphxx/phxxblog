@@ -5,6 +5,7 @@ import { statsApi } from '@/api'
 import type { CommentItem, PostItem } from '@/types'
 import MetaIcon, { type IconName } from '@/components/MetaIcon.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
+import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 import { POST_STATUS_TEXT } from '@/utils/postStatus'
 import DashboardTrendPanel from './DashboardTrendPanel.vue'
 import DashboardVisitsTable from './DashboardVisitsTable.vue'
@@ -108,13 +109,17 @@ onMounted(async () =>
 
 <template>
     <div v-loading="loading" class="dashboard-page">
-        <AdminPageHeader eyebrow="Overview" title="仪表盘">
-            <template #actions>
+        <AdminPageHeader eyebrow="Overview" title="仪表盘" />
+
+        <AdminPageToolbar actions-label="仪表盘快捷操作">
+            <template #filters>
                 <span class="dashboard-date">{{ todayLabel }}</span>
+            </template>
+            <template #actions>
                 <el-button @click="router.push('/')">查看前台</el-button>
                 <el-button type="primary" @click="router.push('/admin/posts/new')">新建文章</el-button>
             </template>
-        </AdminPageHeader>
+        </AdminPageToolbar>
 
         <div class="stats-grid">
             <button
