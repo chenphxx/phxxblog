@@ -179,7 +179,7 @@ onBeforeUnmount(() =>
                     collapse-tags-tooltip
                     :max-collapse-tags="2"
                     placeholder="选择当天状态"
-                    popper-class="diary-select-popper"
+                    popper-class="diary-select-popper is-grid"
                 >
                     <el-option
                         v-for="item in statusOptions"
@@ -194,8 +194,10 @@ onBeforeUnmount(() =>
                                 :alt="`${item.text}图标`"
                                 @error="markImageFailed(item.image_url)"
                             />
-                            <span v-else-if="item.emoji" aria-hidden="true">{{ item.emoji }}</span>
-                            <span>{{ item.text }}</span>
+                            <span v-else-if="item.emoji" class="diary-option-icon" aria-hidden="true">
+                                {{ item.emoji }}
+                            </span>
+                            <span class="diary-option-text">{{ item.text }}</span>
                         </span>
                     </el-option>
                 </el-select>
@@ -214,7 +216,7 @@ onBeforeUnmount(() =>
                 :model-value="modelValue.weather"
                 clearable
                 placeholder="选择天气"
-                popper-class="diary-select-popper"
+                popper-class="diary-select-popper is-grid"
                 @update:model-value="(value: DiaryWeather | null) => update({ weather: value })"
             >
                 <el-option
@@ -222,7 +224,12 @@ onBeforeUnmount(() =>
                     :key="item.value"
                     :label="`${item.emoji} ${item.label}`"
                     :value="item.value"
-                />
+                >
+                    <span class="diary-weather-option">
+                        <span class="diary-option-icon" aria-hidden="true">{{ item.emoji }}</span>
+                        <span class="diary-option-text">{{ item.label }}</span>
+                    </span>
+                </el-option>
             </el-select>
         </el-form-item>
 
@@ -233,7 +240,7 @@ onBeforeUnmount(() =>
                     filterable
                     clearable
                     placeholder="选择常用地点"
-                    popper-class="diary-select-popper"
+                    popper-class="diary-select-popper is-grid"
                 >
                     <el-option
                         v-for="item in locationOptions"
@@ -242,7 +249,7 @@ onBeforeUnmount(() =>
                         :value="item.address"
                     >
                         <span class="diary-location-option">
-                            <span v-if="item.emoji" class="diary-location-emoji" aria-hidden="true">
+                            <span v-if="item.emoji" class="diary-location-emoji diary-option-icon" aria-hidden="true">
                                 {{ item.emoji }}
                             </span>
                             <span class="diary-location-copy">
@@ -288,12 +295,35 @@ onBeforeUnmount(() =>
 }
 
 .diary-status-option,
-.diary-location-option
+.diary-location-option,
+.diary-weather-option
 {
     display: flex;
+    width: 100%;
     min-width: 0;
     align-items: center;
     gap: 7px;
+}
+
+.diary-option-icon
+{
+    display: inline-flex;
+    width: 20px;
+    height: 20px;
+    flex: 0 0 20px;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    line-height: 1;
+}
+
+.diary-option-text
+{
+    min-width: 0;
+    overflow: hidden;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .diary-status-option img
@@ -311,9 +341,7 @@ onBeforeUnmount(() =>
 
 .diary-location-emoji
 {
-    flex: 0 0 auto;
-    font-size: 16px;
-    line-height: 1;
+    margin-top: 1px;
 }
 
 .diary-location-copy
@@ -345,9 +373,67 @@ onBeforeUnmount(() =>
     overscroll-behavior: contain;
 }
 
+:global(.diary-select-popper.is-grid)
+{
+    width: min(430px, calc(100vw - 24px)) !important;
+    min-width: min(320px, calc(100vw - 24px)) !important;
+    max-width: calc(100vw - 24px);
+}
+
+:global(.diary-select-popper.is-grid .el-select-dropdown__list)
+{
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px;
+}
+
+:global(.diary-select-popper.is-grid .el-select-dropdown__wrap)
+{
+    max-height: min(420px, 60vh);
+}
+
+:global(.diary-select-popper.is-grid .el-select-dropdown__item)
+{
+    display: flex;
+    width: auto;
+    height: auto;
+    min-height: 44px;
+    align-items: center;
+    margin: 0;
+    padding: 8px 10px;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    border-radius: var(--radius-control);
+    line-height: 1.35;
+    white-space: normal;
+}
+
+:global(.diary-select-popper.is-grid .el-select-dropdown__item.is-hovering)
+{
+    border-color: color-mix(in srgb, var(--primary) 24%, var(--border));
+    background: color-mix(in srgb, var(--primary) 8%, var(--card-bg));
+}
+
+:global(.diary-select-popper.is-grid .el-select-dropdown__item.is-selected)
+{
+    background: color-mix(in srgb, var(--primary) 11%, var(--card-bg));
+    color: var(--primary-strong);
+}
+
+:global(.diary-select-popper.is-grid .el-select-dropdown__item.is-selected .el-icon)
+{
+    display: none;
+}
+
 @media (max-width: 760px)
 {
     .diary-context-editor
+    {
+        grid-template-columns: 1fr;
+    }
+
+    :global(.diary-select-popper.is-grid .el-select-dropdown__list)
     {
         grid-template-columns: 1fr;
     }
