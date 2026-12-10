@@ -59,6 +59,8 @@ const MASONRY_MOBILE_WIDTH = 600
 
 let masonryObserver: ResizeObserver | undefined
 let masonryFrame = 0
+let bodyOverflowBeforeEdit = ''
+let editScrollLocked = false
 
 /**
  * 是否能管理日记(新增/编辑/删除/导入导出)
@@ -458,10 +460,55 @@ async function remove(entry: DiaryEntry)
     load()
 }
 
+/**
+ * 锁定编辑弹窗后的页面滚动
+ *
+ * Element Plus 默认会锁定页面, 但从放大预览切换到编辑时, 两个弹窗的滚动锁
+ * 存在交接空档, body 会短暂恢复为可滚动。这里独立记录并恢复原值, 保证编辑
+ * 期间页面背景始终不动
+ */
+function syncEditScrollLock(open: boolean)
+{
+    if (open && !editScrollLocked)
+    {
+        bodyOverflowBeforeEdit = document.body.style.overflow
+        document.body.style.overflow = 'hidden'
+        editScrollLocked = true
+        return
+    }
+    if (!open && editScrollLocked)
+    {
+        document.body.style.overflow = bodyOverflowBeforeEdit
+        editScrollLocked = false
+    }
+}
+
+/** 阻止弹窗交接或锁失效时, 背景区域继续响应滚轮 */
+function preventEditBackgroundWheel(event: WheelEvent)
+{
+    if (!dialog.value) return
+    const target = event.target
+    if (!(target instanceof Element)) return
+    if
+    (
+        target.closest('.diary-edit-dialog')
+        || target.closest('.el-popper')
+        || target.closest('.el-message-box')
+        || target.closest('.el-dialog')
+    )
+    {
+        return
+    }
+    event.preventDefault()
+}
+
+watch(dialog, syncEditScrollLock, { flush: 'sync' })
+
 onMounted(() =>
 {
     masonryObserver = new ResizeObserver(scheduleMasonryLayout)
     window.addEventListener('resize', scheduleMasonryLayout)
+    window.addEventListener('wheel', preventEditBackgroundWheel, { capture: true, passive: false })
     void document.fonts.ready.then(scheduleMasonryLayout)
     void load()
 })
@@ -470,6 +517,8 @@ onBeforeUnmount(() =>
 {
     masonryObserver?.disconnect()
     window.removeEventListener('resize', scheduleMasonryLayout)
+    window.removeEventListener('wheel', preventEditBackgroundWheel, true)
+    syncEditScrollLock(false)
     if (masonryFrame) window.cancelAnimationFrame(masonryFrame)
 })
 </script>
