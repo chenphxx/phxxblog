@@ -583,7 +583,7 @@ onBeforeUnmount(() =>
                                                 <template v-if="createdTime(entry.created_at)">
                                                     {{ createdTime(entry.created_at) }} 记录
                                                 </template>
-                                                <template v-else>当日随笔</template>
+                                                <template v-else>随笔</template>
                                             </span>
                                         </span>
                                     </time>
