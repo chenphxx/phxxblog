@@ -126,37 +126,45 @@ def save_import_images(
     db: Session,
     uploader_id: int | None,
     module: str,
+    errors: list[str] | None = None,
 ) -> dict[str, str]:
-    """保存导入图片, 登记媒体库记录, 返回相对路径 -> URL 映射"""
+    """保存导入图片, 登记媒体库记录, 返回相对路径 -> URL 映射
+
+    单张图片落盘失败时记录警告并继续处理其余图片, 避免一张损坏附件让整批导入中断
+    """
     image_map: dict[str, str] = {}
     uploads_root = (Path(settings.upload_dir) / "import" / date_dir).resolve()
     for name, data in entries:
         suffix = Path(name).suffix.lower()
         if suffix not in IMPORT_IMAGE_EXTS:
             continue
-        norm = normalize_rel(name)
-        original_name = Path(name).name[:255] or f"image{suffix}"
-        stored_name = f"{uuid.uuid4().hex}{suffix}"
-        dest = (uploads_root / stored_name).resolve()
-        uploads_root.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(data)
-        url = f"/assets/uploads/import/{date_dir}/{stored_name}"
-        mime_type = mimetypes.guess_type(original_name)[0] or f"image/{suffix.lstrip('.')}"
-        db.add(
-            Media(
-                uploader_id=uploader_id,
-                original_name=original_name,
-                filename=stored_name,
-                path=str(dest).replace("\\", "/"),
-                url=url,
-                mime_type=mime_type,
-                size=len(data),
-                type="image",
-                related_type=module[:20],
+        try:
+            norm = normalize_rel(name)
+            original_name = Path(name).name[:255] or f"image{suffix}"
+            stored_name = f"{uuid.uuid4().hex}{suffix}"
+            dest = (uploads_root / stored_name).resolve()
+            uploads_root.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            url = f"/assets/uploads/import/{date_dir}/{stored_name}"
+            mime_type = mimetypes.guess_type(original_name)[0] or f"image/{suffix.lstrip('.')}"
+            db.add(
+                Media(
+                    uploader_id=uploader_id,
+                    original_name=original_name,
+                    filename=stored_name,
+                    path=str(dest).replace("\\", "/"),
+                    url=url,
+                    mime_type=mime_type,
+                    size=len(data),
+                    type="image",
+                    related_type=module[:20],
+                )
             )
-        )
-        image_map.setdefault(norm, url)
-        image_map.setdefault(original_name, url)
+            image_map.setdefault(norm, url)
+            image_map.setdefault(original_name, url)
+        except OSError as exc:
+            if errors is not None:
+                errors.append(f"{Path(name).name}: 图片保存失败 ({exc})")
     return image_map
 
 

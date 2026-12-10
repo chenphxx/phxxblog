@@ -21,6 +21,7 @@ import DiaryContextBadges from '@/components/diary/DiaryContextBadges.vue'
 import DiaryContextEditor from '@/components/diary/DiaryContextEditor.vue'
 import DiaryQuickAddDialog from '@/components/diary/DiaryQuickAddDialog.vue'
 import DiaryWritingGuide from '@/components/diary/DiaryWritingGuide.vue'
+import GezhiImportDialog from '@/components/diary/GezhiImportDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useModulesStore } from '@/stores/modules'
 import ImportExportDialogs from '@/components/ImportExportDialogs.vue'
@@ -370,8 +371,15 @@ async function load()
     loading.value = true
     try
     {
-        const diaryData = await diaryApi.list({ page: 1, page_size: 100 })
-        entries.value = diaryData.items
+        const pageSize = 100
+        const firstPage = await diaryApi.list({ page: 1, page_size: pageSize })
+        const pageCount = Math.ceil(firstPage.total / pageSize)
+        const remaining = await Promise.all(
+            Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) =>
+                diaryApi.list({ page: index + 2, page_size: pageSize }),
+            ),
+        )
+        entries.value = [firstPage, ...remaining].flatMap((page) => page.items)
         await loadContributions()
     } finally
     {
@@ -672,6 +680,7 @@ onBeforeUnmount(() =>
                 <h1 class="page-title">日记</h1>
             </div>
             <div v-if="canManage" class="diary-actions-bar">
+                <el-button @click="gezhiImportVisible = true">从格志导入</el-button>
                 <el-button @click="io.importDialog = true">导入日记</el-button>
                 <el-button @click="io.openExportDialog">导出日记</el-button>
                 <el-dropdown trigger="click" @command="createFromCommand">
@@ -919,6 +928,8 @@ onBeforeUnmount(() =>
             @status-created="onStatusCreated"
             @location-created="onLocationCreated"
         />
+
+        <GezhiImportDialog v-model="gezhiImportVisible" @imported="load" />
     </div>
 </template>
 

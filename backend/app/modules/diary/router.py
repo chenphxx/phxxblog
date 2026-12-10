@@ -35,7 +35,8 @@ from app.services.archive import (
     parse_frontmatter,
     rewrite_import_images,
 )
-from app.services.import_pipeline import run_import
+from app.services.gezhi_import import parse_gezhi_files
+from app.services.import_pipeline import run_import, run_import_plans
 from app.services.log import write_operation_log
 from app.services.markdown import render_markdown
 
@@ -46,11 +47,13 @@ WEATHER_OPTIONS = [
     {"value": "partly_cloudy", "label": "多云", "emoji": "⛅"},
     {"value": "overcast", "label": "阴", "emoji": "☁️"},
     {"value": "light_rain", "label": "小雨", "emoji": "🌦️"},
+    {"value": "rainy", "label": "下雨", "emoji": "☔"},
     {"value": "heavy_rain", "label": "大雨", "emoji": "🌧️"},
     {"value": "thunderstorm", "label": "雷雨", "emoji": "⛈️"},
     {"value": "snow", "label": "雪", "emoji": "❄️"},
     {"value": "fog", "label": "雾", "emoji": "🌫️"},
     {"value": "windy", "label": "风", "emoji": "💨"},
+    {"value": "cool", "label": "凉爽", "emoji": "🍃"},
 ]
 WEATHER_CODES = {item["value"] for item in WEATHER_OPTIONS}
 ENTRY_KIND_LABELS = {
@@ -426,7 +429,230 @@ def _existing_diary_keys(db: Session) -> set[str]:
 def _diary_import_label(plan: dict) -> str:
     """重复提示用的日记摘要: 日期 + 正文前 20 个字"""
     preview = re.sub(r"\s+", " ", plan["body"]).strip()[:20]
-    return f"{plan['entry_date']} · {preview}"
+    kind = plan.get("entry_kind", "day")
+    return f"{ENTRY_KIND_LABELS.get(kind, '日记')} {plan['entry_date']} · {preview}"
+
+
+def _gezhi_content_key(kind: str, entry_date: date, body: str) -> str:
+    """格志内容查重键: 周期类型 + 日期 + 归一化正文"""
+    text = re.sub(r"!\[[^\]]*\]\([^)]+\)", "", body or "")
+    text = re.sub(r"(?m)^#{1,6}\s*", "", text)
+    return f"gezhi-content:{kind}:{entry_date.isoformat()}:{normalize_content(text)}"
+
+
+def _gezhi_source_key(source: object, source_id: object) -> str | None:
+    """格志来源查重键"""
+    if not source or not source_id:
+        return None
+    return f"gezhi-source:{source}:{source_id}"
+
+
+def _gezhi_dedup_keys(plan: dict) -> set[str]:
+    """同时按稳定来源与内容查重, 兼容重复导入和不同格式的同一篇内容"""
+    keys = {
+        _gezhi_content_key(plan["entry_kind"], plan["entry_date"], plan["body"]),
+    }
+    source_key = _gezhi_source_key(plan.get("source"), plan.get("source_id"))
+    if source_key:
+        keys.add(source_key)
+    return keys
+
+
+def _gezhi_existing_keys(db: Session, user: User) -> set[str]:
+    """读取当前用户的格志来源键与全部日记内容键"""
+    keys: set[str] = set()
+    rows = db.query(
+        DiaryEntry.content_md,
+        DiaryEntry.entry_kind,
+        DiaryEntry.entry_date,
+        DiaryEntry.source,
+        DiaryEntry.source_id,
+    ).filter(DiaryEntry.user_id == user.id)
+    for content, kind, entry_date, source, source_id in rows:
+        if content:
+            keys.add(_gezhi_content_key(kind or "day", entry_date, str(content)))
+        source_key = _gezhi_source_key(source, source_id)
+        if source_key:
+            keys.add(source_key)
+    return keys
+
+
+def _find_gezhi_entry(db: Session, user: User, plan: dict) -> DiaryEntry | None:
+    """查找同一来源或有相同内容的已有记录"""
+    source = plan.get("source")
+    source_id = plan.get("source_id")
+    if source and source_id:
+        entry = (
+            db.query(DiaryEntry)
+            .filter(
+                DiaryEntry.user_id == user.id,
+                DiaryEntry.source == source,
+                DiaryEntry.source_id == source_id,
+            )
+            .first()
+        )
+        if entry is not None:
+            return entry
+
+    content_key = _gezhi_content_key(plan["entry_kind"], plan["entry_date"], plan["body"])
+    rows = db.query(DiaryEntry).filter(DiaryEntry.user_id == user.id)
+    for entry in rows:
+        if _gezhi_content_key(entry.entry_kind or "day", entry.entry_date, entry.content_md) == content_key:
+            return entry
+    return None
+
+
+def _apply_gezhi_plan(
+    entry: DiaryEntry,
+    *,
+    user: User,
+    plan: dict,
+    image_map: dict[str, str] | None,
+    preserve_created_at: bool,
+) -> None:
+    """把格志计划项写入新建或已有日记"""
+    body = rewrite_import_images(plan["body"], image_map or {}).strip()
+    entry.user_id = user.id
+    entry.content_md = body
+    entry.content_html = render_markdown(body)
+    entry.entry_kind = plan["entry_kind"]
+    entry.entry_date = _normalize_entry_date(plan["entry_kind"], plan["entry_date"])
+    entry.statuses = plan.get("statuses") or None
+    entry.weather = plan.get("weather")
+    entry.location_address = plan.get("location_address")
+    entry.location_note = plan.get("location_note")
+
+    # "创建新记录"策略下的重复项不占用来源唯一键, 否则会被数据库唯一索引拒绝
+    if plan.get("_duplicate") and plan.get("_on_duplicate") == "all":
+        entry.source = None
+        entry.source_id = None
+    else:
+        entry.source = plan.get("source")
+        entry.source_id = plan.get("source_id")
+    if not preserve_created_at and plan.get("created_at") is not None:
+        entry.created_at = plan["created_at"]
+
+
+def _create_gezhi_entry(
+    db: Session,
+    user: User,
+    plan: dict,
+    image_map: dict[str, str] | None,
+) -> tuple[bool, str | None]:
+    """新建一条格志导入记录"""
+    entry = DiaryEntry()
+    _apply_gezhi_plan(
+        entry,
+        user=user,
+        plan=plan,
+        image_map=image_map,
+        preserve_created_at=False,
+    )
+    db.add(entry)
+    return True, None
+
+
+def _replace_gezhi_entry(
+    db: Session,
+    user: User,
+    plan: dict,
+    image_map: dict[str, str] | None,
+) -> tuple[bool, str | None]:
+    """覆盖同来源或同内容的已有记录; 查不到时退化为新建"""
+    entry = _find_gezhi_entry(db, user, plan)
+    if entry is None:
+        return _create_gezhi_entry(db, user, plan, image_map)
+    _apply_gezhi_plan(
+        entry,
+        user=user,
+        plan=plan,
+        image_map=image_map,
+        preserve_created_at=True,
+    )
+    return True, None
+
+
+def _sync_gezhi_context_options(db: Session, plans: list[dict]) -> None:
+    """把格志备份中的状态、天气与地点补入现有选项配置
+
+    只追加系统中不存在的选项, 不覆盖或删除用户已有配置. 天气由固定代码表约束,
+    导入值必须先通过白名单; 状态和地点是可配置行, 需要把新值持久化后才能继续
+    在后续编辑中使用
+    """
+    spec = _diary_spec()
+    config = module_config(db, spec)
+
+    status_rows = [
+        dict(row)
+        for row in config.get("status_options", [])
+        if isinstance(row, dict)
+    ]
+    status_texts = {
+        _text(row.get("text"), limit=20)
+        for row in status_rows
+        if _text(row.get("text"), limit=20)
+    }
+    location_rows = [
+        dict(row)
+        for row in config.get("locations", [])
+        if isinstance(row, dict)
+    ]
+    location_addresses = {
+        _text(row.get("address"), limit=200)
+        for row in location_rows
+        if _text(row.get("address"), limit=200)
+    }
+    changed = False
+
+    for plan in plans:
+        weather = _text(plan.get("weather"), limit=20)
+        if weather and weather not in WEATHER_CODES:
+            # 解析器会把未知 sticker 保留为状态; 这里仍做一次白名单校验,
+            # 防止手工构造的计划项写入前端无法展示的天气代码
+            continue
+
+        for status in plan.get("statuses") or []:
+            if not isinstance(status, dict):
+                continue
+            text = _text(status.get("text"), limit=20)
+            if not text or text in status_texts:
+                continue
+            status_rows.append(
+                {
+                    "text": text,
+                    "emoji": _text(status.get("emoji"), limit=16),
+                    "image_url": _normalize_image_url(
+                        status.get("image_url"),
+                        strict=False,
+                    )
+                    or "",
+                }
+            )
+            status_texts.add(text)
+            changed = True
+
+        address = _text(plan.get("location_address"), limit=200)
+        if not address or address in location_addresses:
+            continue
+        location_rows.append(
+            {
+                "address": address,
+                "emoji": _text(plan.get("location_emoji"), limit=16),
+                "note": _text(plan.get("location_note"), limit=255),
+            }
+        )
+        location_addresses.add(address)
+        changed = True
+
+    if changed:
+        set_module_config(
+            db,
+            spec,
+            {
+                "status_options": status_rows,
+                "locations": location_rows,
+            },
+        )
 
 
 @router.get("", response_model=dict)
@@ -610,6 +836,55 @@ def import_diaries(
         dedup_key=lambda plan: normalize_content(plan["body"]),
         label=_diary_import_label,
         create=_create,
+    )
+    return ok(payload, message)
+
+
+@router.post("/import/gezhi", response_model=dict)
+def import_gezhi_diaries(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    mode: str = Query(
+        "import", pattern="^(check|import)$", description="check=只解析查重, import=执行导入"
+    ),
+    on_duplicate: str = Query(
+        "skip",
+        pattern="^(skip|overwrite|all)$",
+        description="重复时: skip=跳过, overwrite=覆盖已有记录, all=创建新记录",
+    ),
+    user: User = Depends(require_permission(Perm.DIARY_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    """导入格志备份, 并把缺失的状态与地点补入常用选项"""
+    named_files = [
+        (upload.filename or "untitled", upload.file.read())
+        for upload in files
+    ]
+    groups, errors = parse_gezhi_files(named_files)
+    total = sum(len(plans) for _entries, plans in groups)
+    if total == 0:
+        detail = errors[0] if errors else "未从上传内容中识别到格志日记"
+        raise HTTPException(status_code=400, detail=detail)
+    if mode == "import":
+        _sync_gezhi_context_options(
+            db,
+            [plan for _entries, plans in groups for plan in plans],
+        )
+
+    payload, message = run_import_plans(
+        db=db,
+        user=user,
+        request=request,
+        groups=groups,
+        errors=errors,
+        mode=mode,
+        on_duplicate=on_duplicate,
+        module="diary",
+        existing_keys=lambda: _gezhi_existing_keys(db, user),
+        dedup_key=_gezhi_dedup_keys,
+        label=_diary_import_label,
+        create=lambda plan, image_map: _create_gezhi_entry(db, user, plan, image_map),
+        replace=lambda plan, image_map: _replace_gezhi_entry(db, user, plan, image_map),
     )
     return ok(payload, message)
 

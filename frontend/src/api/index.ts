@@ -40,7 +40,11 @@ import type
 function importForm(files: File[])
 {
     const form = new FormData()
-    files.forEach((file) => form.append('files', file))
+    files.forEach((file) =>
+    {
+        const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath
+        form.append('files', file, relativePath || file.name)
+    })
     return form
 }
 
@@ -191,6 +195,16 @@ export const diaryApi =
     importDiaries: (files: File[], onDuplicate: 'skip' | 'all' = 'skip') =>
         http.post<ImportResult>('/diaries/import', importForm(files), {
             params: { mode: 'import', on_duplicate: onDuplicate },
+        }),
+    checkGezhiImport: (files: File[]) =>
+        http.post<ImportCheckResult>('/diaries/import/gezhi', importForm(files), {
+            params: { mode: 'check' },
+            timeout: 180000,
+        }),
+    importGezhi: (files: File[], onDuplicate: 'skip' | 'overwrite' | 'all') =>
+        http.post<ImportResult>('/diaries/import/gezhi', importForm(files), {
+            params: { mode: 'import', on_duplicate: onDuplicate },
+            timeout: 180000,
         }),
 }
 
