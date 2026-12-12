@@ -114,6 +114,19 @@ function handleUserCommand(command: string)
     if (command === 'logout') logout()
 }
 
+/**
+ * @brief 后台菜单导航
+ *
+ * 显式调用 router.push, 避免浏览器首次聚焦链接时默认导航被其它弹层事件吞掉
+ *
+ * @param path 目标路由
+ */
+function navigateTo(path: string)
+{
+    navOpen.value = false
+    if (route.path !== path) void router.push(path)
+}
+
 function closeNavOnEscape(event: KeyboardEvent)
 {
     if (event.key === 'Escape') navOpen.value = false
@@ -189,31 +202,33 @@ onBeforeUnmount(() =>
             <nav class="admin-nav" aria-label="后台功能导航">
                 <section v-for="group in menuGroups" :key="group.id" class="admin-nav-group">
                     <p class="admin-nav-group-label">{{ group.label }}</p>
-                    <router-link
+                    <a
                         v-for="item in group.items"
                         :key="item.to"
-                        :to="item.to"
+                        :href="`#${item.to}`"
                         class="admin-nav-link"
                         :class="{ 'is-active': activeMenu === item.to }"
-                        @click="navOpen = false"
+                        :aria-current="activeMenu === item.to ? 'page' : undefined"
+                        @click.prevent="navigateTo(item.to)"
                     >
                         <el-icon v-if="item.icon"><component :is="item.icon" /></el-icon>
                         <span>{{ item.label }}</span>
-                    </router-link>
+                    </a>
                 </section>
             </nav>
 
             <div v-if="pinnedMenuItem" class="admin-sidebar-footer">
                 <nav aria-label="固定菜单">
-                    <router-link
-                        :to="pinnedMenuItem.to"
+                    <a
+                        :href="`#${pinnedMenuItem.to}`"
                         class="admin-nav-link"
                         :class="{ 'is-active': activeMenu === pinnedMenuItem.to }"
-                        @click="navOpen = false"
+                        :aria-current="activeMenu === pinnedMenuItem.to ? 'page' : undefined"
+                        @click.prevent="navigateTo(pinnedMenuItem.to)"
                     >
                         <el-icon v-if="pinnedMenuItem.icon"><component :is="pinnedMenuItem.icon" /></el-icon>
                         <span>{{ pinnedMenuItem.label }}</span>
-                    </router-link>
+                    </a>
                 </nav>
             </div>
         </aside>
