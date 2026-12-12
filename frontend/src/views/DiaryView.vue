@@ -1285,8 +1285,10 @@ onBeforeUnmount(() =>
 }
 .diary-edit-context
 {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    align-items: start;
+    column-gap: 16px;
 }
 .diary-edit-context > .el-form-item
 {
