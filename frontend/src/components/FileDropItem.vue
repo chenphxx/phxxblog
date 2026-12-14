@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Document, Picture, Upload } from '@element-plus/icons-vue'
+import { Delete, Document, Picture, Upload } from '@element-plus/icons-vue'
 import type { FileDropItem } from '@/types'
 import { formatDateTime } from '@/utils/datetime'
 import { writeFileDropDrag } from '@/utils/fileDrop'
 import { formatFileSize } from '@/utils/format'
 
 const props = defineProps<{ item: FileDropItem }>()
-const emit = defineEmits<{ (e: 'insert', item: FileDropItem): void }>()
+const emit = defineEmits<
+{
+    (e: 'preview', item: FileDropItem): void
+    (e: 'insert', item: FileDropItem): void
+    (e: 'remove', item: FileDropItem): void
+}>()
 
 const isImage = computed(() => props.item.type === 'image' && props.item.mime_type !== 'image/svg+xml')
 const statusLabel = computed(() =>
@@ -31,9 +36,19 @@ function onDragStart(event: DragEvent)
         :draggable="item.available && item.status !== 'expired'"
         @dragstart="onDragStart"
     >
-        <span class="filedrop-item-thumb" :class="{ 'is-disabled': !item.available }">
-            <img v-if="isImage && item.available" :src="item.url" alt="" draggable="false" loading="lazy" />
+        <button
+            v-if="item.available"
+            class="filedrop-item-thumb"
+            type="button"
+            :aria-label="`预览 ${item.name}`"
+            :title="`预览 ${item.name}`"
+            @click="emit('preview', item)"
+        >
+            <img v-if="isImage" :src="item.url" alt="" draggable="false" loading="lazy" />
             <el-icon v-else><Picture v-if="item.type === 'video'" /><Document v-else /></el-icon>
+        </button>
+        <span v-else class="filedrop-item-thumb is-disabled">
+            <el-icon><Document /></el-icon>
         </span>
 
         <div class="filedrop-item-copy">
@@ -52,6 +67,16 @@ function onDragStart(event: DragEvent)
             >
                 <el-icon><Upload /></el-icon>
                 {{ item.status === 'consumed' ? '再次插入' : '插入' }}
+            </el-button>
+            <el-button
+                text
+                circle
+                size="small"
+                :aria-label="`删除收件箱记录 ${item.name}`"
+                title="删除收件箱记录"
+                @click="emit('remove', item)"
+            >
+                <el-icon><Delete /></el-icon>
             </el-button>
         </div>
     </article>

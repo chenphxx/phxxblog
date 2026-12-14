@@ -1,26 +1,96 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CircleCheckFilled, CircleCloseFilled, Refresh, UploadFilled, WarningFilled } from '@element-plus/icons-vue'
-import { consumeFileDropPairing, FileDropApiError, getFileDropSession, uploadFileDropFile } from '@/api/fileDrop'
+import
+{
+    CircleCheckFilled,
+    CircleCloseFilled,
+    Close,
+    Delete,
+    Document,
+    Picture,
+    Refresh,
+    UploadFilled,
+    WarningFilled,
+} from '@element-plus/icons-vue'
+import
+{
+    consumeFileDropPairing,
+    FileDropApiError,
+    getFileDropSession,
+    isFileDropUploadCancelled,
+    uploadFileDropFile,
+} from '@/api/fileDrop'
 import { useModulesStore } from '@/stores/modules'
 import type { FileDropSession } from '@/types'
 import { clearFileDropToken, getFileDropToken, saveFileDropToken } from '@/utils/fileDropStorage'
 import { formatFileSize } from '@/utils/format'
 
-type PagePhase = 'loading' | 'pairing' | 'ready' | 'waiting' | 'invalid' | 'error'
+type PagePhase = 'loading' | 'waiting' | 'pairing' | 'ready' | 'invalid' | 'error'
+type UploadStatus = 'queued' | 'uploading' | 'success' | 'error' | 'cancelled'
+
+interface UploadTask
+{
+    id: number
+    file: File
+    status: UploadStatus
+    progress: number
+    error: string
+}
+
 const route = useRoute()
 const router = useRouter()
 const modules = useModulesStore()
+
 const phase = ref<PagePhase>('loading')
 const session = ref<FileDropSession | null>(null)
 const token = ref(getFileDropToken())
-const message = ref('')
-const selectedFile = ref<File | null>(null)
-const uploading = ref(false)
-const uploadedName = ref('')
+const unavailableMessage = ref('')
+const selectionMessage = ref('')
+const clock = ref(Date.now())
+const tasks = ref<UploadTask[]>([])
+const fileInput = ref<HTMLInputElement>()
+const batchRunning = ref(false)
 
-async function restore()
+const controllers = new Map<number, AbortController>()
+let nextTaskId = 1
+let batchCancelled = false
+let clockTimer: number | undefined
+
+const remainingSeconds = computed(() =>
+{
+    if (!session.value) return 0
+    return Math.max(0, Math.ceil((Date.parse(session.value.expires_at) - clock.value) / 1000))
+})
+
+const remainingLabel = computed(() =>
+{
+    const seconds = remainingSeconds.value
+    if (seconds <= 0) return '已到期'
+    const hours = Math.floor(seconds / 3600)
+    const minutes = Math.floor((seconds % 3600) / 60)
+    if (hours > 0) return `${hours} 小时 ${minutes} 分钟`
+    const remainingMinutes = Math.floor(seconds / 60)
+    return `${remainingMinutes} 分 ${seconds % 60} 秒`
+})
+
+const maxFiles = computed(() =>
+{
+    const configured = modules.moduleConfig('filedrop').max_upload_count
+    return typeof configured === 'number' ? configured : 0
+})
+
+const hasQueued = computed(() => tasks.value.some((task) => task.status === 'queued'))
+const hasFinished = computed(() =>
+    tasks.value.some((task) => task.status !== 'queued' && task.status !== 'uploading'),
+)
+
+function errorMessage(error: unknown): string
+{
+    return error instanceof Error ? error.message : '请求失败, 请稍后重试'
+}
+
+async function restoreStoredSession()
 {
     if (!token.value)
     {
@@ -28,79 +98,223 @@ async function restore()
         return
     }
     phase.value = 'loading'
+    unavailableMessage.value = ''
     try
     {
-        session.value = await getFileDropSession(token.value)
+        const data = await getFileDropSession(token.value)
+        session.value = data
+        clock.value = Date.now()
         phase.value = 'ready'
     } catch (error)
     {
         if (error instanceof FileDropApiError && error.status === 401)
         {
-            clearFileDropToken()
-            token.value = ''
-            message.value = '配对已过期或已撤销, 请在电脑端重新生成二维码'
-            phase.value = 'invalid'
+            invalidateSession('配对已过期或已撤销, 请在电脑端重新生成二维码')
             return
         }
-        message.value = error instanceof Error ? error.message : '请求失败'
         phase.value = 'error'
+        unavailableMessage.value = errorMessage(error)
     }
 }
 
 async function initialize()
 {
     await modules.load()
-    const code = typeof route.query.code === 'string' ? route.query.code.trim() : ''
-    if (!code)
+    const rawCode = route.query.code
+    const pairingCode = typeof rawCode === 'string' ? rawCode.trim() : ''
+    if (!pairingCode)
     {
-        await restore()
+        await restoreStoredSession()
         return
     }
+
     phase.value = 'pairing'
+    unavailableMessage.value = ''
     try
     {
-        const data = await consumeFileDropPairing(code)
+        const data = await consumeFileDropPairing(pairingCode)
         saveFileDropToken(data.token)
         token.value = data.token
         session.value = { pairing_id: data.pairing_id, status: 'paired', expires_at: data.expires_at }
-        await router.replace({ path: '/drop' })
+        clock.value = Date.now()
         phase.value = 'ready'
+        await router.replace({ path: '/drop' })
     } catch (error)
     {
-        message.value = error instanceof Error ? error.message : '配对失败'
         phase.value = 'invalid'
+        unavailableMessage.value = errorMessage(error)
     }
 }
 
-function chooseFile()
+function invalidateSession(message: string)
 {
-    document.querySelector<HTMLInputElement>('#filedrop-basic-file')?.click()
+    clearFileDropToken()
+    token.value = ''
+    session.value = null
+    phase.value = 'invalid'
+    unavailableMessage.value = message
+    for (const controller of controllers.values())
+    {
+        controller.abort()
+    }
 }
 
-function onFileChange(event: Event)
+function chooseFiles()
+{
+    if (phase.value === 'ready' && !batchRunning.value)
+    {
+        fileInput.value?.click()
+    }
+}
+
+function addFiles(event: Event)
 {
     const input = event.target as HTMLInputElement
-    selectedFile.value = input.files?.[0] ?? null
-    uploadedName.value = ''
+    const selected = Array.from(input.files ?? [])
     input.value = ''
-}
+    if (!selected.length) return
 
-async function upload()
-{
-    if (!selectedFile.value || !token.value || uploading.value) return
-    uploading.value = true
-    try
+    selectionMessage.value = ''
+    const remaining = maxFiles.value > 0 ? Math.max(0, maxFiles.value - tasks.value.length) : selected.length
+    const accepted = selected.slice(0, remaining)
+    if (accepted.length < selected.length)
     {
-        const result = await uploadFileDropFile(token.value, selectedFile.value, () => {})
-        uploadedName.value = result.name
-        selectedFile.value = null
-    } finally
+        selectionMessage.value = `一次最多选择 ${maxFiles.value} 个文件, 已保留前 ${accepted.length} 个`
+    }
+    for (const file of accepted)
     {
-        uploading.value = false
+        tasks.value.push({
+            id: nextTaskId++,
+            file,
+            status: 'queued',
+            progress: 0,
+            error: '',
+        })
     }
 }
 
-onMounted(() => { void initialize() })
+function removeTask(id: number)
+{
+    tasks.value = tasks.value.filter((task) => task.id !== id)
+    controllers.delete(id)
+}
+
+function retryTask(task: UploadTask)
+{
+    task.status = 'queued'
+    task.progress = 0
+    task.error = ''
+}
+
+function clearFinished()
+{
+    tasks.value = tasks.value.filter((task) => task.status === 'queued' || task.status === 'uploading')
+}
+
+async function startUploads()
+{
+    if (batchRunning.value || !token.value) return
+    batchRunning.value = true
+    batchCancelled = false
+    selectionMessage.value = ''
+    try
+    {
+        for (const task of tasks.value)
+        {
+            if (batchCancelled)
+            {
+                if (task.status === 'queued') task.status = 'cancelled'
+                continue
+            }
+            if (task.status !== 'queued') continue
+
+            task.status = 'uploading'
+            task.progress = 0
+            task.error = ''
+            const controller = new AbortController()
+            controllers.set(task.id, controller)
+            try
+            {
+                await uploadFileDropFile(
+                    token.value,
+                    task.file,
+                    (progress) => { task.progress = progress },
+                    controller.signal,
+                )
+                task.status = 'success'
+                task.progress = 100
+            } catch (error)
+            {
+                if (isFileDropUploadCancelled(error))
+                {
+                    task.status = 'cancelled'
+                    task.error = '上传已取消'
+                } else
+                {
+                    task.status = 'error'
+                    task.error = errorMessage(error)
+                }
+                if (error instanceof FileDropApiError && error.status === 401)
+                {
+                    invalidateSession('配对已过期或已撤销, 请重新扫码配对')
+                    break
+                }
+            } finally
+            {
+                controllers.delete(task.id)
+            }
+        }
+    } finally
+    {
+        batchRunning.value = false
+    }
+}
+
+function cancelCurrent()
+{
+    for (const controller of controllers.values())
+    {
+        controller.abort()
+    }
+}
+
+function cancelAll()
+{
+    batchCancelled = true
+    for (const task of tasks.value)
+    {
+        if (task.status === 'queued') task.status = 'cancelled'
+    }
+    cancelCurrent()
+}
+
+function statusText(task: UploadTask): string
+{
+    if (task.status === 'queued') return '等待上传'
+    if (task.status === 'uploading') return `上传中 ${task.progress}%`
+    if (task.status === 'success') return '已送达电脑端'
+    if (task.status === 'cancelled') return '已取消'
+    return task.error || '上传失败'
+}
+
+onMounted(() =>
+{
+    clockTimer = window.setInterval(() =>
+    {
+        clock.value = Date.now()
+        if (phase.value === 'ready' && remainingSeconds.value <= 0)
+        {
+            invalidateSession('配对已到期, 请在电脑端重新生成二维码')
+        }
+    }, 1000)
+    void initialize()
+})
+
+onBeforeUnmount(() =>
+{
+    if (clockTimer !== undefined) window.clearInterval(clockTimer)
+    cancelAll()
+})
 </script>
 
 <template>
@@ -108,37 +322,152 @@ onMounted(() => { void initialize() })
         <main class="filedrop-shell">
             <header class="filedrop-header">
                 <div class="filedrop-brand">
-                    <span class="filedrop-brand-mark" aria-hidden="true"><el-icon><UploadFilled /></el-icon></span>
-                    <div><p class="filedrop-eyebrow">PHXXBlog</p><h1>File Drop</h1></div>
+                    <span class="filedrop-brand-mark" aria-hidden="true">
+                        <el-icon><UploadFilled /></el-icon>
+                    </span>
+                    <div>
+                        <p class="filedrop-eyebrow">PHXXBlog</p>
+                        <h1>File Drop</h1>
+                    </div>
                 </div>
                 <span v-if="phase === 'ready'" class="filedrop-live"><i /> 已配对</span>
             </header>
-            <section v-if="phase === 'loading' || phase === 'pairing'" class="filedrop-panel filedrop-centered">
+
+            <section v-if="phase === 'loading'" class="filedrop-panel filedrop-centered" aria-live="polite">
                 <el-icon class="filedrop-state-icon is-loading"><Refresh /></el-icon>
-                <h2>{{ phase === 'pairing' ? '正在完成配对' : '正在连接电脑端' }}</h2>
+                <h2>正在连接电脑端</h2>
+                <p>正在确认配对状态和剩余有效期</p>
             </section>
+
+            <section v-else-if="phase === 'pairing'" class="filedrop-panel filedrop-centered" aria-live="polite">
+                <el-icon class="filedrop-state-icon is-loading"><Refresh /></el-icon>
+                <h2>正在完成配对</h2>
+                <p>二维码凭证只能使用一次, 请稍候</p>
+            </section>
+
             <section v-else-if="phase === 'waiting'" class="filedrop-panel filedrop-centered">
                 <el-icon class="filedrop-state-icon"><WarningFilled /></el-icon>
-                <h2>等待扫码配对</h2><p>请在电脑文章编辑页打开 File Drop 收件箱后扫描二维码</p>
+                <h2>等待扫码配对</h2>
+                <p>请在电脑的文章编辑页打开 File Drop 收件箱, 然后用手机扫描二维码</p>
             </section>
-            <section v-else-if="phase === 'invalid' || phase === 'error'" class="filedrop-panel filedrop-centered">
+
+            <section v-else-if="phase === 'invalid'" class="filedrop-panel filedrop-centered">
                 <el-icon class="filedrop-state-icon is-error"><CircleCloseFilled /></el-icon>
-                <h2>暂时无法投递</h2><p>{{ message }}</p>
+                <h2>无法开始投递</h2>
+                <p>{{ unavailableMessage }}</p>
+                <el-button v-if="token" type="primary" @click="restoreStoredSession">使用已保存的配对</el-button>
             </section>
+
+            <section v-else-if="phase === 'error'" class="filedrop-panel filedrop-centered">
+                <el-icon class="filedrop-state-icon is-error"><CircleCloseFilled /></el-icon>
+                <h2>暂时无法连接</h2>
+                <p>{{ unavailableMessage }}</p>
+                <el-button type="primary" @click="restoreStoredSession">重新连接</el-button>
+            </section>
+
             <template v-else>
-                <section class="filedrop-session"><div><span class="filedrop-session-label">当前会话</span><strong>已连接电脑端</strong></div><span class="filedrop-session-id">#{{ session?.pairing_id }}</span></section>
+                <section class="filedrop-session">
+                    <div>
+                        <span class="filedrop-session-label">配对有效期</span>
+                        <strong>{{ remainingLabel }}</strong>
+                    </div>
+                    <span class="filedrop-session-id">会话 #{{ session?.pairing_id }}</span>
+                </section>
+
                 <section class="filedrop-panel filedrop-upload-panel">
-                    <input id="filedrop-basic-file" class="filedrop-native-input" type="file" @change="onFileChange" />
-                    <button class="filedrop-picker" type="button" :disabled="uploading" @click="chooseFile">
+                    <input
+                        ref="fileInput"
+                        class="filedrop-native-input"
+                        type="file"
+                        multiple
+                        :disabled="batchRunning"
+                        @change="addFiles"
+                    />
+                    <button class="filedrop-picker" type="button" :disabled="batchRunning" @click="chooseFiles">
                         <span class="filedrop-picker-icon"><el-icon><UploadFilled /></el-icon></span>
-                        <span><strong>{{ selectedFile?.name || '选择一张图片或文件' }}</strong><small v-if="selectedFile">{{ formatFileSize(selectedFile.size) }}</small><small v-else>选择后即可投递到电脑端收件箱</small></span>
+                        <span>
+                            <strong>选择要投递的文件</strong>
+                            <small>图片、PDF、Office 文档、压缩包等均可上传</small>
+                        </span>
                     </button>
-                    <div v-if="selectedFile || uploadedName" class="filedrop-actions">
-                        <el-button v-if="selectedFile" type="primary" size="large" round :loading="uploading" @click="upload">投递到电脑</el-button>
-                        <span v-else class="filedrop-task-status"><el-icon><CircleCheckFilled /></el-icon> {{ uploadedName }} 已送达电脑端</span>
+                    <p v-if="maxFiles > 0" class="filedrop-hint">
+                        本次最多选择 {{ maxFiles }} 个文件, 单个文件沿用博客上传大小限制
+                    </p>
+                    <p v-if="selectionMessage" class="filedrop-selection-message">
+                        <el-icon><WarningFilled /></el-icon>{{ selectionMessage }}
+                    </p>
+
+                    <div v-if="tasks.length" class="filedrop-tasks">
+                        <article v-for="task in tasks" :key="task.id" class="filedrop-task" :class="`is-${task.status}`">
+                            <span class="filedrop-file-icon">
+                                <el-icon><Picture v-if="task.file.type.startsWith('image/')" /><Document v-else /></el-icon>
+                            </span>
+                            <div class="filedrop-task-body">
+                                <div class="filedrop-task-heading">
+                                    <strong :title="task.file.name">{{ task.file.name }}</strong>
+                                    <span>{{ formatFileSize(task.file.size) }}</span>
+                                </div>
+                                <div class="filedrop-task-status">
+                                    <el-icon v-if="task.status === 'success'"><CircleCheckFilled /></el-icon>
+                                    <el-icon v-else-if="task.status === 'error' || task.status === 'cancelled'">
+                                        <CircleCloseFilled />
+                                    </el-icon>
+                                    <span>{{ statusText(task) }}</span>
+                                </div>
+                                <el-progress
+                                    v-if="task.status === 'uploading'"
+                                    :percentage="task.progress"
+                                    :stroke-width="6"
+                                    :show-text="false"
+                                    :aria-label="`${task.file.name} 上传进度`"
+                                />
+                            </div>
+                            <div class="filedrop-task-actions">
+                                <el-button
+                                    v-if="task.status === 'error' || task.status === 'cancelled'"
+                                    circle
+                                    text
+                                    aria-label="重试上传"
+                                    title="重试"
+                                    @click="retryTask(task)"
+                                >
+                                    <el-icon><Refresh /></el-icon>
+                                </el-button>
+                                <el-button
+                                    v-if="task.status !== 'uploading'"
+                                    circle
+                                    text
+                                    aria-label="移除文件"
+                                    title="移除"
+                                    @click="removeTask(task.id)"
+                                >
+                                    <el-icon><Delete /></el-icon>
+                                </el-button>
+                            </div>
+                        </article>
+                    </div>
+
+                    <div v-if="tasks.length" class="filedrop-actions">
+                        <el-button
+                            v-if="hasQueued && !batchRunning"
+                            type="primary"
+                            size="large"
+                            round
+                            @click="startUploads"
+                        >
+                            上传 {{ tasks.filter((task) => task.status === 'queued').length }} 个文件
+                        </el-button>
+                        <el-button v-if="batchRunning" type="danger" plain size="large" round @click="cancelAll">
+                            <el-icon><Close /></el-icon>
+                            取消全部
+                        </el-button>
+                        <el-button v-if="hasFinished && !batchRunning" text @click="clearFinished">清空已结束项</el-button>
                     </div>
                 </section>
-                <p class="filedrop-security-note">此设备只能向当前配对会话投递文件, 不能访问博客管理内容</p>
+
+                <p class="filedrop-security-note">
+                    此设备只有本次配对的文件上传权限, 不能访问博客管理内容 上传完成后, 文件会出现在电脑端收件箱
+                </p>
             </template>
         </main>
     </div>
