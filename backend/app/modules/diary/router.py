@@ -23,10 +23,12 @@ from app.modules.registry import registry
 from app.modules.state import module_config, set_module_config
 from app.schemas.diary import (
     DiaryIn,
+    DiaryLocationDeleteIn,
     DiaryLocationMergeIn,
     DiaryLocationOptionIn,
     DiaryOut,
     DiaryStatus,
+    DiaryStatusDeleteIn,
     DiaryStatusMergeIn,
     DiaryStatusOptionIn,
 )
@@ -67,6 +69,7 @@ ENTRY_KIND_LABELS = {
 
 # 文件名中的日期前缀(导出后可直接再导入)
 _DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+_OPTION_IMPACT_SAMPLE_LIMIT = 5
 
 
 def _diary_spec():
@@ -350,6 +353,142 @@ def _merge_location_options(db: Session, data: DiaryLocationMergeIn) -> int:
 
     set_module_config(db, spec, {"locations": rows})
     return updated_entries
+
+
+def _diary_excerpt(content: str, *, limit: int = 64) -> str:
+    """提取纯文本摘要用于删除选项前预览受影响日记"""
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " [图片] ", content or "")
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"[#>*_`~-]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return "无正文预览"
+    return text if len(text) <= limit else f"{text[:limit]}…"
+
+
+def _status_option_entries(db: Session, text: str) -> list[DiaryEntry]:
+    """查找引用了指定状态的日记(按时间倒序)"""
+    entries = (
+        db.query(DiaryEntry)
+        .order_by(DiaryEntry.entry_date.desc(), DiaryEntry.created_at.desc())
+        .all()
+    )
+    return [
+        entry
+        for entry in entries
+        if isinstance(entry.statuses, list)
+        and any(
+            isinstance(item, dict) and _text(item.get("text"), limit=20) == text
+            for item in entry.statuses
+        )
+    ]
+
+
+def _location_option_entries(db: Session, address: str) -> list[DiaryEntry]:
+    """查找引用了指定地点的日记(按时间倒序)"""
+    entries = (
+        db.query(DiaryEntry)
+        .order_by(DiaryEntry.entry_date.desc(), DiaryEntry.created_at.desc())
+        .all()
+    )
+    return [
+        entry
+        for entry in entries
+        if _text(entry.location_address, limit=200) == address
+    ]
+
+
+def _option_impact_payload(entries: list[DiaryEntry], value: str) -> dict:
+    """生成删除选项前的影响范围摘要"""
+    samples = [
+        {
+            "id": entry.id,
+            "entry_date": entry.entry_date.isoformat(),
+            "kind_label": ENTRY_KIND_LABELS.get(entry.entry_kind, "日记"),
+            "excerpt": _diary_excerpt(entry.content_md),
+        }
+        for entry in entries[:_OPTION_IMPACT_SAMPLE_LIMIT]
+    ]
+    return {
+        "value": value,
+        "affected_entries": len(entries),
+        "samples": samples,
+    }
+
+
+def _remove_option_rows(
+    rows: list[dict],
+    *,
+    key: str,
+    target: str,
+    limit: int,
+    missing_message: str,
+) -> list[dict]:
+    """从配置行列表中删除目标选项, 不存在时提示刷新"""
+    result: list[dict] = []
+    removed = False
+    for row in rows:
+        if isinstance(row, dict) and _text(row.get(key), limit=limit) == target:
+            removed = True
+            continue
+        result.append(row)
+    if not removed:
+        raise HTTPException(status_code=400, detail=missing_message)
+    return result
+
+
+def _delete_status_option(db: Session, text: str) -> int:
+    """删除状态选项, 并同步从已有日记的状态快照中移除"""
+    target = _text(text, limit=20)
+    if not target:
+        raise HTTPException(status_code=400, detail="要删除的状态文案不能为空")
+    spec = _diary_spec()
+    config = module_config(db, spec)
+    rows = _remove_option_rows(
+        list(config.get("status_options", [])),
+        key="text",
+        target=target,
+        limit=20,
+        missing_message="状态选项不存在或已被修改, 请刷新后重试",
+    )
+
+    updated_entries = 0
+    for entry in _status_option_entries(db, target):
+        remaining = [
+            item
+            for item in entry.statuses or []
+            if not (isinstance(item, dict) and _text(item.get("text"), limit=20) == target)
+        ]
+        entry.statuses = remaining or None
+        updated_entries += 1
+
+    set_module_config(db, spec, {"status_options": rows})
+    return updated_entries
+
+
+def _delete_location_option(db: Session, address: str) -> int:
+    """删除常用地点, 并清空已有日记中的地点地址与备注"""
+    target = _text(address, limit=200)
+    if not target:
+        raise HTTPException(status_code=400, detail="要删除的地点地址不能为空")
+    spec = _diary_spec()
+    config = module_config(db, spec)
+    rows = _remove_option_rows(
+        list(config.get("locations", [])),
+        key="address",
+        target=target,
+        limit=200,
+        missing_message="常用地点不存在或已被修改, 请刷新后重试",
+    )
+
+    affected_entries = _location_option_entries(db, target)
+    for entry in affected_entries:
+        entry.location_address = None
+        entry.location_note = None
+
+    set_module_config(db, spec, {"locations": rows})
+    return len(affected_entries)
 
 
 def _diary_view(
@@ -894,6 +1033,55 @@ def merge_status_options(
     )
 
 
+@router.get("/options/statuses/impact", response_model=dict)
+def status_option_impact(
+    text: str = Query(..., min_length=1, max_length=20),
+    _: User = Depends(require_permission(Perm.DIARY_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    """获取删除状态选项后会影响到的日记数据"""
+    target = _text(text, limit=20)
+    if not target:
+        raise HTTPException(status_code=400, detail="状态文案不能为空")
+    config = module_config(db, _diary_spec())
+    if not any(
+        isinstance(row, dict) and _text(row.get("text"), limit=20) == target
+        for row in config.get("status_options", [])
+    ):
+        raise HTTPException(status_code=400, detail="状态选项不存在或已被修改, 请刷新后重试")
+    return ok(_option_impact_payload(_status_option_entries(db, target), target))
+
+
+@router.post("/options/statuses/delete", response_model=dict)
+def delete_status_option(
+    data: DiaryStatusDeleteIn,
+    request: Request,
+    user: User = Depends(require_permission(Perm.DIARY_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    """删除状态选项, 并同步更新已有日记中的状态快照"""
+    updated_entries = _delete_status_option(db, data.text)
+    db.commit()
+    write_operation_log(
+        db,
+        request=request,
+        user=user,
+        module="diary",
+        action="delete_status_option",
+        detail={
+            "text": _text(data.text, limit=20),
+            "updated_entries": updated_entries,
+        },
+    )
+    return ok(
+        {
+            "options": _diary_options(db),
+            "updated_entries": updated_entries,
+        },
+        "状态选项已删除",
+    )
+
+
 @router.post("/options/locations", response_model=dict)
 def create_location_option(
     data: DiaryLocationOptionIn,
@@ -952,6 +1140,55 @@ def merge_location_options(
             "updated_entries": updated_entries,
         },
         "地点选项已合并",
+    )
+
+
+@router.get("/options/locations/impact", response_model=dict)
+def location_option_impact(
+    address: str = Query(..., min_length=1, max_length=200),
+    _: User = Depends(require_permission(Perm.DIARY_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    """获取删除常用地点后会影响到的日记数据"""
+    target = _text(address, limit=200)
+    if not target:
+        raise HTTPException(status_code=400, detail="地点地址不能为空")
+    config = module_config(db, _diary_spec())
+    if not any(
+        isinstance(row, dict) and _text(row.get("address"), limit=200) == target
+        for row in config.get("locations", [])
+    ):
+        raise HTTPException(status_code=400, detail="常用地点不存在或已被修改, 请刷新后重试")
+    return ok(_option_impact_payload(_location_option_entries(db, target), target))
+
+
+@router.post("/options/locations/delete", response_model=dict)
+def delete_location_option(
+    data: DiaryLocationDeleteIn,
+    request: Request,
+    user: User = Depends(require_permission(Perm.DIARY_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    """删除常用地点, 并同步清空已有日记中的地点信息"""
+    updated_entries = _delete_location_option(db, data.address)
+    db.commit()
+    write_operation_log(
+        db,
+        request=request,
+        user=user,
+        module="diary",
+        action="delete_location_option",
+        detail={
+            "address": _text(data.address, limit=200),
+            "updated_entries": updated_entries,
+        },
+    )
+    return ok(
+        {
+            "options": _diary_options(db),
+            "updated_entries": updated_entries,
+        },
+        "地点已删除",
     )
 
 

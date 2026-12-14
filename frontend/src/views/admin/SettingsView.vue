@@ -189,9 +189,9 @@ onMounted(load)
                         :module-id="item.id"
                         :setting="setting"
                         :value="draftSettings[item.id]?.[setting.key]"
-                        :merge-disabled="dirty"
+                        :mutation-disabled="dirty"
                         @update:value="(value: ModuleSettingValue) => updateSetting(item.id, setting.key, value)"
-                        @merged="load"
+                        @options-updated="load"
                     />
                 </div>
             </section>

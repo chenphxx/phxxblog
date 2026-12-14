@@ -390,10 +390,25 @@ export interface DiaryLocationMergePayload
     note?: string | null
 }
 
-export interface DiaryOptionMergeResult
+export interface DiaryOptionUpdateResult
 {
     options: DiaryEditorOptions
     updated_entries: number
+}
+
+export interface DiaryOptionImpactSample
+{
+    id: number
+    entry_date: string
+    kind_label: string
+    excerpt: string
+}
+
+export interface DiaryOptionImpact
+{
+    value: string
+    affected_entries: number
+    samples: DiaryOptionImpactSample[]
 }
 
 export interface DiaryWeatherOption

@@ -8,6 +8,7 @@ import type
 {
     ConfigRow,
     DiaryEditorOptions,
+    DiaryOptionImpact,
     ModuleSettingSpec,
     ModuleSettingValue,
 } from '@/types'
@@ -28,13 +29,13 @@ const props = defineProps<
     moduleId?: string
     setting: ModuleSettingSpec
     value: ModuleSettingValue | undefined
-    mergeDisabled?: boolean
+    mutationDisabled?: boolean
 }>()
 
 const emit = defineEmits<
 {
     (e: 'update:value', value: ModuleSettingValue): void
-    (e: 'merged', options: DiaryEditorOptions): void
+    (e: 'options-updated', options: DiaryEditorOptions): void
 }>()
 
 /**
@@ -61,6 +62,11 @@ const selectedRows = ref<number[]>([])
 const mergeVisible = ref(false)
 const merging = ref(false)
 const mergeForm = ref({ label: '', emoji: '', note: '' })
+const deleteVisible = ref(false)
+const deleting = ref(false)
+const impactLoadingIndex = ref<number | null>(null)
+const deleteTarget = ref<{ kind: 'status' | 'location'; value: string } | null>(null)
+const deleteImpact = ref<DiaryOptionImpact | null>(null)
 
 const text = computed(() => textOf(props.value))
 const rows = computed(() => rowsOf(props.value))
@@ -78,7 +84,33 @@ const mergeLabelField = computed(() => (mergeKind.value === 'location' ? '地点
 const mergeOptionLabel = computed(() => (mergeKind.value === 'location' ? '地址' : '状态文案'))
 const mergeLabelLimit = computed(() => (mergeKind.value === 'location' ? 200 : 20))
 const selectedCount = computed(() => selectedRows.value.length)
-const mergeButtonDisabled = computed(() => props.mergeDisabled || selectedCount.value < 2)
+const mergeButtonDisabled = computed(() => props.mutationDisabled || selectedCount.value < 2)
+const optionKeyColumn = computed(() => (mergeKind.value === 'location' ? 'address' : 'text'))
+const deleteTitle = computed(() => (deleteTarget.value?.kind === 'location' ? '删除常用地点' : '删除状态选项'))
+const deleteAlertTitle = computed(() =>
+{
+    const count = deleteImpact.value?.affected_entries ?? 0
+    return count > 0 ? `将影响 ${count} 条日记` : '没有日记使用该选项'
+})
+const deleteImpactDescription = computed(() =>
+{
+    const count = deleteImpact.value?.affected_entries ?? 0
+    if (!deleteTarget.value || count === 0)
+    {
+        return '当前没有日记使用该选项，删除后只会更新选项配置。'
+    }
+    if (deleteTarget.value.kind === 'location')
+    {
+        return `删除后将同步清空这 ${count} 条日记中的地点地址与备注，此操作不可恢复。`
+    }
+    return `删除后将同步从这 ${count} 条日记中移除该状态，此操作不可恢复。`
+})
+const deleteRemainingCount = computed(() =>
+{
+    const impact = deleteImpact.value
+    if (!impact) return 0
+    return Math.max(0, impact.affected_entries - impact.samples.length)
+})
 
 watch
 (
@@ -126,8 +158,19 @@ function addRow()
     emit('update:value', [...rows.value, empty])
 }
 
-/** 删除一行 */
-function removeRow(index: number)
+function isPersistedOptionRow(index: number): boolean
+{
+    if (!mergeKind.value) return false
+    const persisted = rowsOf(props.setting.value)
+    return Boolean(persisted[index] && cellOf(persisted[index], optionKeyColumn.value).trim())
+}
+
+function isDeleteLocked(index: number): boolean
+{
+    return Boolean(props.mutationDisabled && isPersistedOptionRow(index))
+}
+
+function removeDraftRow(index: number)
 {
     emit
     (
@@ -135,6 +178,77 @@ function removeRow(index: number)
         rows.value.filter((_, i) => i !== index),
     )
     selectedRows.value = []
+}
+
+/** 删除一行; 已保存的状态/地点需要先查询影响范围并由用户确认 */
+async function removeRow(index: number)
+{
+    const row = rows.value[index]
+    if (!row) return
+    if (!canMerge.value || !isPersistedOptionRow(index))
+    {
+        removeDraftRow(index)
+        return
+    }
+    if (props.mutationDisabled)
+    {
+        ElMessage.warning('请先保存当前修改, 再删除选项')
+        return
+    }
+    if (impactLoadingIndex.value !== null) return
+    const kind = mergeKind.value
+    const value = cellOf(row, optionKeyColumn.value).trim()
+    if (!kind || !value)
+    {
+        removeDraftRow(index)
+        return
+    }
+    impactLoadingIndex.value = index
+    try
+    {
+        const impact = kind === 'location'
+            ? await diaryApi.locationOptionImpact(value)
+            : await diaryApi.statusOptionImpact(value)
+        deleteTarget.value = { kind, value }
+        deleteImpact.value = impact
+        deleteVisible.value = true
+    } finally
+    {
+        impactLoadingIndex.value = null
+    }
+}
+
+function resetDeleteDialog()
+{
+    deleteTarget.value = null
+    deleteImpact.value = null
+}
+
+/** 用户确认后删除选项, 后端同步更新已有日记 */
+async function confirmDelete()
+{
+    const target = deleteTarget.value
+    if (!target || deleting.value) return
+    deleting.value = true
+    try
+    {
+        const result = target.kind === 'location'
+            ? await diaryApi.deleteLocationOption(target.value)
+            : await diaryApi.deleteStatusOption(target.value)
+        const label = target.kind === 'location' ? '地点' : '状态选项'
+        deleteVisible.value = false
+        selectedRows.value = []
+        ElMessage.success
+        (
+            result.updated_entries > 0
+                ? `${label}已删除, 同步更新了 ${result.updated_entries} 条日记`
+                : `${label}已删除`,
+        )
+        emit('options-updated', result.options)
+    } finally
+    {
+        deleting.value = false
+    }
 }
 
 function toggleRow(index: number, checked: boolean)
@@ -150,7 +264,7 @@ function toggleRow(index: number, checked: boolean)
 /** 打开合并对话框, 默认继承第一条已选选项的文案与 Emoji */
 function openMergeDialog()
 {
-    if (props.mergeDisabled)
+    if (props.mutationDisabled)
     {
         ElMessage.warning('请先保存当前修改, 再合并选项')
         return
@@ -203,7 +317,7 @@ async function runMerge()
         mergeVisible.value = false
         selectedRows.value = []
         ElMessage.success(`选项已合并, 同步更新了 ${result.updated_entries} 条日记`)
-        emit('merged', result.options)
+        emit('options-updated', result.options)
     } finally
     {
         merging.value = false
@@ -258,7 +372,7 @@ async function runMerge()
                 </span>
                 <el-tooltip
                     content="请先保存当前修改, 再合并选项"
-                    :disabled="!mergeDisabled"
+                    :disabled="!mutationDisabled"
                     placement="top"
                 >
                     <span>
@@ -312,7 +426,32 @@ async function runMerge()
                         @update:model-value="(next: string) => updateCell(index, column, next)"
                     />
                 </template>
-                <el-button class="rows-remove" text :icon="Delete" title="删除这一行" @click="removeRow(index)" />
+                <el-tooltip
+                    v-if="canMerge"
+                    content="请先保存当前修改, 再删除选项"
+                    :disabled="!isDeleteLocked(index)"
+                    placement="top"
+                >
+                    <span>
+                        <el-button
+                            class="rows-remove"
+                            text
+                            :icon="Delete"
+                            :loading="impactLoadingIndex === index"
+                            :disabled="isDeleteLocked(index)"
+                            :title="isDeleteLocked(index) ? '请先保存当前修改, 再删除选项' : '删除这一行'"
+                            @click="removeRow(index)"
+                        />
+                    </span>
+                </el-tooltip>
+                <el-button
+                    v-else
+                    class="rows-remove"
+                    text
+                    :icon="Delete"
+                    title="删除这一行"
+                    @click="removeRow(index)"
+                />
             </div>
             <el-button size="small" @click="addRow">添加一行</el-button>
         </div>
@@ -380,6 +519,47 @@ async function runMerge()
                 >
                     确认合并
                 </el-button>
+            </template>
+        </el-dialog>
+
+        <el-dialog
+            v-model="deleteVisible"
+            :title="deleteTitle"
+            width="min(560px, calc(100vw - 24px))"
+            append-to-body
+            destroy-on-close
+            :close-on-click-modal="false"
+            :close-on-press-escape="!deleting"
+            :show-close="!deleting"
+            @closed="resetDeleteDialog"
+        >
+            <div v-if="deleteTarget && deleteImpact" class="option-delete-confirm">
+                <el-alert type="warning" :closable="false" show-icon>
+                    <template #title>{{ deleteAlertTitle }}</template>
+                    {{ deleteImpactDescription }}
+                </el-alert>
+
+                <div v-if="deleteImpact.samples.length" class="option-impact">
+                    <p class="option-impact-title">受影响日记</p>
+                    <ul class="option-impact-list">
+                        <li v-for="sample in deleteImpact.samples" :key="sample.id">
+                            <time :datetime="sample.entry_date">{{ sample.entry_date }}</time>
+                            <span class="option-impact-kind">{{ sample.kind_label }}</span>
+                            <span class="option-impact-excerpt" :title="sample.excerpt">{{ sample.excerpt }}</span>
+                        </li>
+                    </ul>
+                    <p v-if="deleteRemainingCount" class="muted option-impact-more">
+                        另有 {{ deleteRemainingCount }} 条受影响日记未列出
+                    </p>
+                </div>
+
+                <p class="option-delete-question">
+                    确认删除{{ deleteTarget.kind === 'location' ? '地点' : '状态' }}「{{ deleteTarget.value }}」吗？
+                </p>
+            </div>
+            <template #footer>
+                <el-button :disabled="deleting" @click="deleteVisible = false">取消</el-button>
+                <el-button type="danger" :loading="deleting" @click="confirmDelete">确认删除</el-button>
             </template>
         </el-dialog>
     </div>
@@ -563,11 +743,100 @@ async function runMerge()
     width: 100%;
 }
 
+.option-delete-confirm
+{
+    display: grid;
+    gap: 14px;
+}
+
+.option-impact
+{
+    display: grid;
+    gap: 8px;
+}
+
+.option-impact-title
+{
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.option-impact-list
+{
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.option-impact-list li
+{
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--card-bg);
+    font-size: 12px;
+}
+
+.option-impact-list time
+{
+    color: var(--muted);
+    font-family: var(--font-mono);
+}
+
+.option-impact-kind
+{
+    padding: 2px 6px;
+    border-radius: var(--radius-chip);
+    background: color-mix(in srgb, var(--primary) 9%, var(--card-bg));
+    color: var(--primary-strong);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.option-impact-excerpt
+{
+    overflow: hidden;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.option-impact-more
+{
+    margin: 0;
+    font-size: 11px;
+}
+
+.option-delete-question
+{
+    margin: 0;
+    color: var(--text);
+    font-size: 13px;
+}
+
 @media (max-width: 720px)
 {
     .rows-row
     {
         flex-wrap: wrap;
+    }
+
+    .option-impact-list li
+    {
+        grid-template-columns: auto 1fr;
+    }
+
+    .option-impact-excerpt
+    {
+        grid-column: 1 / -1;
+        white-space: normal;
     }
 }
 </style>

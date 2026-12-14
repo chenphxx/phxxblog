@@ -39,6 +39,12 @@ class DiaryStatusMergeIn(DiaryStatusOptionIn):
     sources: list[str] = Field(min_length=2, max_length=100)
 
 
+class DiaryStatusDeleteIn(BaseModel):
+    """删除一个状态选项"""
+
+    text: str = Field(min_length=1, max_length=20)
+
+
 class DiaryLocationOptionIn(BaseModel):
     """后台或日记页快速新增的地点选项"""
 
@@ -51,6 +57,12 @@ class DiaryLocationMergeIn(DiaryLocationOptionIn):
     """把多个常用地点合并成一个"""
 
     sources: list[str] = Field(min_length=2, max_length=100)
+
+
+class DiaryLocationDeleteIn(BaseModel):
+    """删除一个常用地点"""
+
+    address: str = Field(min_length=1, max_length=200)
 
 
 class DiaryIn(BaseModel):

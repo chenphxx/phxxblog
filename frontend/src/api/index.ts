@@ -13,7 +13,8 @@ import type
     DiaryEntry,
     DiaryLocationOption,
     DiaryLocationMergePayload,
-    DiaryOptionMergeResult,
+    DiaryOptionImpact,
+    DiaryOptionUpdateResult,
     DiaryPayload,
     DiaryStatus,
     DiaryStatusMergePayload,
@@ -177,9 +178,17 @@ export const diaryApi =
     createLocationOption: (data: DiaryLocationOption) =>
         http.post<DiaryEditorOptions>('/diaries/options/locations', data),
     mergeStatusOptions: (data: DiaryStatusMergePayload) =>
-        http.post<DiaryOptionMergeResult>('/diaries/options/statuses/merge', data),
+        http.post<DiaryOptionUpdateResult>('/diaries/options/statuses/merge', data),
     mergeLocationOptions: (data: DiaryLocationMergePayload) =>
-        http.post<DiaryOptionMergeResult>('/diaries/options/locations/merge', data),
+        http.post<DiaryOptionUpdateResult>('/diaries/options/locations/merge', data),
+    statusOptionImpact: (text: string) =>
+        http.get<DiaryOptionImpact>('/diaries/options/statuses/impact', { params: { text } }),
+    deleteStatusOption: (text: string) =>
+        http.post<DiaryOptionUpdateResult>('/diaries/options/statuses/delete', { text }),
+    locationOptionImpact: (address: string) =>
+        http.get<DiaryOptionImpact>('/diaries/options/locations/impact', { params: { address } }),
+    deleteLocationOption: (address: string) =>
+        http.post<DiaryOptionUpdateResult>('/diaries/options/locations/delete', { address }),
     create: (data: DiaryPayload) => http.post<DiaryEntry>('/diaries', data),
     update: (id: number, data: DiaryPayload) => http.put<DiaryEntry>(`/diaries/${id}`, data),
     remove: (id: number) => http.delete<null>(`/diaries/${id}`),
