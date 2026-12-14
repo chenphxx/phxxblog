@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Close } from '@element-plus/icons-vue'
+import { Close, Search } from '@element-plus/icons-vue'
 import { contributionsApi, diaryApi } from '@/api'
 import type
 {
@@ -29,6 +29,7 @@ import { useModulesStore } from '@/stores/modules'
 import ImportExportDialogs from '@/components/ImportExportDialogs.vue'
 import { useFileDrop } from '@/composables/useFileDrop'
 import { useImportExport } from '@/composables/useImportExport'
+import { useSelectPopperWheel } from '@/composables/useSelectPopperWheel'
 import { formatDateTime } from '@/utils/datetime'
 import { buildFileDropMarkdown, type FileDropDragPayload } from '@/utils/fileDrop'
 
@@ -45,6 +46,9 @@ const quickAddVisible = ref(false)
 const quickAddKind = ref<'status' | 'location'>('status')
 const contextTouched = ref(false)
 const gezhiImportVisible = ref(false)
+const keywordFilter = ref('')
+const statusFilter = ref('')
+const locationFilter = ref('')
 const form = ref<DiaryPayload>(
 {
     content_md: '',
@@ -60,6 +64,8 @@ const modules = useModulesStore()
 const auth = useAuthStore()
 const fileDrop = useFileDrop()
 const diaryMainRef = ref<HTMLElement | null>(null)
+
+useSelectPopperWheel()
 
 /** 瀑布流的最小列宽与间距, 与下方样式保持一致 */
 const MASONRY_MIN_COLUMN_WIDTH = 300
@@ -134,11 +140,89 @@ const contributionYears = computed(() =>
     return Array.from({ length: 6 }, (_, i) => current - i)
 })
 
+interface DiaryFilterStatus
+{
+    text: string
+    emoji?: string | null
+    image_url?: string | null
+}
+
+interface DiaryFilterLocation
+{
+    address: string
+    emoji?: string | null
+}
+
+/** 状态筛选项: 优先沿用配置顺序, 再补充历史快照里仍存在但配置已删除的状态 */
+const statusFilterOptions = computed<DiaryFilterStatus[]>(() =>
+{
+    const result: DiaryFilterStatus[] = []
+    const seen = new Set<string>()
+    const add = (item: DiaryFilterStatus) =>
+    {
+        const text = item.text.trim()
+        if (!text || seen.has(text)) return
+        seen.add(text)
+        result.push({ ...item, text })
+    }
+    for (const item of editorOptions.value?.statuses ?? []) add(item)
+    for (const entry of entries.value)
+    {
+        for (const item of entry.statuses ?? []) add(item)
+    }
+    return result
+})
+
+/** 地点筛选项: 同样覆盖配置地点与历史记录中的地点快照 */
+const locationFilterOptions = computed<DiaryFilterLocation[]>(() =>
+{
+    const result: DiaryFilterLocation[] = []
+    const seen = new Set<string>()
+    const add = (item: DiaryFilterLocation) =>
+    {
+        const address = item.address.trim()
+        if (!address || seen.has(address)) return
+        seen.add(address)
+        result.push({ ...item, address })
+    }
+    for (const item of editorOptions.value?.locations ?? []) add(item)
+    for (const entry of entries.value)
+    {
+        if (!entry.location_address) continue
+        add({ address: entry.location_address, emoji: entry.location_emoji })
+    }
+    return result
+})
+
+const hasActiveFilters = computed(() =>
+    Boolean(keywordFilter.value.trim() || statusFilter.value || locationFilter.value),
+)
+
+/** 关键词, 状态和地点处于同一层级, 多个条件同时生效 */
+const filteredEntries = computed(() =>
+{
+    const keyword = keywordFilter.value.trim().toLocaleLowerCase()
+    return entries.value.filter((entry) =>
+    {
+        if (keyword && !entry.content_md.toLocaleLowerCase().includes(keyword)) return false
+        if (statusFilter.value && !(entry.statuses ?? []).some((item) => item.text.trim() === statusFilter.value))
+        {
+            return false
+        }
+        if (locationFilter.value && (entry.location_address ?? '').trim() !== locationFilter.value) return false
+        return true
+    })
+})
+
+const emptyDescription = computed(() =>
+    hasActiveFilters.value ? '没有符合当前筛选条件的记录' : '还没有记录, 点击右上角开始书写',
+)
+
 /** 按 年-月 分组用于时间轴 */
 const groups = computed(() =>
 {
     const map = new Map<string, DiaryEntry[]>()
-    for (const entry of entries.value)
+    for (const entry of filteredEntries.value)
     {
         const key = entry.entry_date.slice(0, 7)
         const list = map.get(key) || []
@@ -149,6 +233,24 @@ const groups = computed(() =>
 })
 
 const groupsList = computed(() => Array.from(groups.value.entries()))
+
+function statusFilterLabel(item: DiaryFilterStatus): string
+{
+    if (item.image_url) return item.text
+    return item.emoji ? `${item.emoji} ${item.text}` : item.text
+}
+
+function locationFilterLabel(item: DiaryFilterLocation): string
+{
+    return item.emoji ? `${item.emoji} ${item.address}` : item.address
+}
+
+function clearFilters()
+{
+    keywordFilter.value = ''
+    statusFilter.value = ''
+    locationFilter.value = ''
+}
 
 /**
  * 本地日期(YYYY-MM-DD)
@@ -748,6 +850,79 @@ onBeforeUnmount(() =>
             />
         </div>
 
+        <!-- 关键词, 状态与地点处于同一级, 多个条件同时生效 -->
+        <section v-if="entries.length" class="card diary-filter-card" aria-label="筛选日记">
+            <div class="diary-filter-heading">
+                <div>
+                    <span class="eyebrow">FILTER / 筛选日记</span>
+                </div>
+                <span class="diary-filter-result" aria-live="polite">
+                    {{ hasActiveFilters ? `${filteredEntries.length} / ${entries.length}` : entries.length }} 条
+                </span>
+            </div>
+
+            <div class="diary-filter-controls">
+                <el-input
+                    v-model="keywordFilter"
+                    clearable
+                    :prefix-icon="Search"
+                    placeholder="输入正文关键词"
+                    aria-label="按正文关键词筛选"
+                />
+                <el-select
+                    v-model="statusFilter"
+                    clearable
+                    filterable
+                    placeholder="全部状态"
+                    aria-label="按状态筛选"
+                    popper-class="diary-select-popper is-grid"
+                >
+                    <el-option
+                        v-for="item in statusFilterOptions"
+                        :key="item.text"
+                        :label="statusFilterLabel(item)"
+                        :value="item.text"
+                    >
+                        <span class="diary-filter-option">
+                            <img
+                                v-if="item.image_url"
+                                :src="item.image_url"
+                                alt=""
+                                aria-hidden="true"
+                            />
+                            <span v-else class="diary-filter-option-icon" aria-hidden="true">
+                                {{ item.emoji || '•' }}
+                            </span>
+                            <span>{{ item.text }}</span>
+                        </span>
+                    </el-option>
+                </el-select>
+                <el-select
+                    v-model="locationFilter"
+                    clearable
+                    filterable
+                    placeholder="全部地点"
+                    aria-label="按地点筛选"
+                    popper-class="diary-select-popper is-grid"
+                >
+                    <el-option
+                        v-for="item in locationFilterOptions"
+                        :key="item.address"
+                        :label="locationFilterLabel(item)"
+                        :value="item.address"
+                    >
+                        <span class="diary-filter-option">
+                            <span class="diary-filter-option-icon" aria-hidden="true">
+                                {{ item.emoji || '⌖' }}
+                            </span>
+                            <span>{{ item.address }}</span>
+                        </span>
+                    </el-option>
+                </el-select>
+                <el-button v-if="hasActiveFilters" text @click="clearFilters">清除筛选</el-button>
+            </div>
+        </section>
+
         <!-- 按年份和月份分组的日记卡片 -->
         <div class="diary-body">
             <aside class="diary-nav" aria-label="日记时间导航">
@@ -820,7 +995,9 @@ onBeforeUnmount(() =>
                         </div>
                     </div>
                 </template>
-                <el-empty v-if="!loading && entries.length === 0" description="还没有记录, 点击右上角开始书写" />
+                <el-empty v-if="!loading && filteredEntries.length === 0" :description="emptyDescription">
+                    <el-button v-if="hasActiveFilters" @click="clearFilters">清除筛选条件</el-button>
+                </el-empty>
             </main>
         </div>
 
@@ -1006,6 +1183,85 @@ onBeforeUnmount(() =>
 {
     color: var(--muted);
     font-size: 11px;
+}
+.diary-filter-card
+{
+    display: grid;
+    gap: 14px;
+    margin-top: 16px;
+    padding: 16px 18px;
+}
+.diary-filter-heading
+{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+}
+.diary-filter-heading p
+{
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.5;
+}
+.diary-filter-result
+{
+    flex: 0 0 auto;
+    padding: 5px 10px;
+    border: 1px solid color-mix(in srgb, var(--primary) 14%, var(--border));
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--primary-weak) 54%, transparent);
+    color: color-mix(in srgb, var(--primary-strong) 76%, var(--muted));
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1;
+}
+.diary-filter-controls
+{
+    display: grid;
+    grid-template-columns: minmax(240px, 1.5fr) repeat(2, minmax(150px, 1fr)) auto;
+    gap: 10px;
+    align-items: center;
+}
+.diary-filter-controls .el-input,
+.diary-filter-controls .el-select
+{
+    width: 100%;
+}
+.diary-filter-controls :deep(.el-input__wrapper),
+.diary-filter-controls :deep(.el-select__wrapper)
+{
+    min-height: 40px;
+}
+.diary-filter-option
+{
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+}
+.diary-filter-option > span:last-child
+{
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.diary-filter-option img,
+.diary-filter-option-icon
+{
+    display: inline-flex;
+    width: 20px;
+    height: 20px;
+    flex: 0 0 20px;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    line-height: 1;
+}
+.diary-filter-option img
+{
+    object-fit: contain;
 }
 .diary-body
 {
@@ -1554,6 +1810,14 @@ onBeforeUnmount(() =>
 }
 @media (max-width: 900px)
 {
+    .diary-filter-controls
+    {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .diary-filter-controls > .el-input:first-child
+    {
+        grid-column: 1 / -1;
+    }
     .diary-body
     {
         grid-template-columns: 1fr;
@@ -1570,6 +1834,24 @@ onBeforeUnmount(() =>
 }
 @media (max-width: 600px)
 {
+    .diary-filter-card
+    {
+        padding: 15px;
+    }
+    .diary-filter-heading
+    {
+        align-items: flex-start;
+        flex-direction: column;
+        gap: 8px;
+    }
+    .diary-filter-controls
+    {
+        grid-template-columns: 1fr;
+    }
+    .diary-filter-controls > .el-input:first-child
+    {
+        grid-column: auto;
+    }
     :global(.diary-preview-dialog)
     {
         width: calc(100vw - 24px) !important;

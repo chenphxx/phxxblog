@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
 import type
 {
@@ -10,6 +10,9 @@ import type
     DiaryWeather,
 } from '@/types'
 import { DIARY_WEATHER_OPTIONS } from '@/utils/diaryContext'
+import { useSelectPopperWheel } from '@/composables/useSelectPopperWheel'
+
+useSelectPopperWheel()
 
 const props = defineProps<
 {
@@ -113,57 +116,6 @@ function markImageFailed(url?: string | null)
     failedImages.value = new Set([...failedImages.value, url])
 }
 
-/** 查找下拉弹层内真正可滚动的容器 */
-function dropdownScrollArea(target: Element, popper: Element): HTMLElement | null
-{
-    let current: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement
-    while (current && current !== popper)
-    {
-        const overflowY = getComputedStyle(current).overflowY
-        if
-        (
-            (overflowY === 'auto' || overflowY === 'scroll')
-            && current.scrollHeight > current.clientHeight
-        )
-        {
-            return current
-        }
-        current = current.parentElement
-    }
-    return null
-}
-
-/**
- * 下拉选项挂载在 body 下, 直接滚轮会继续传递到页面背景
- *
- * 在捕获阶段接管事件并手动滚动选项容器; 容器没有可滚动内容时也阻止默认行为,
- * 保证鼠标停在下拉层里时页面本身始终不动
- */
-function handleDropdownWheel(event: WheelEvent)
-{
-    const target = event.target
-    if (!(target instanceof Element)) return
-    const popper = target.closest('.diary-select-popper')
-    if (!popper) return
-
-    event.preventDefault()
-    event.stopPropagation()
-
-    const scrollArea = dropdownScrollArea(target, popper)
-    if (!scrollArea) return
-    scrollArea.scrollTop += event.deltaY
-    scrollArea.scrollLeft += event.deltaX
-}
-
-onMounted(() =>
-{
-    window.addEventListener('wheel', handleDropdownWheel, { capture: true, passive: false })
-})
-
-onBeforeUnmount(() =>
-{
-    window.removeEventListener('wheel', handleDropdownWheel, true)
-})
 </script>
 
 <template>
@@ -368,72 +320,9 @@ onBeforeUnmount(() =>
     line-height: 1.2;
 }
 
-:global(.diary-select-popper .el-scrollbar__wrap)
-{
-    overscroll-behavior: contain;
-}
-
-:global(.diary-select-popper.is-grid)
-{
-    width: min(430px, calc(100vw - 24px)) !important;
-    min-width: min(320px, calc(100vw - 24px)) !important;
-    max-width: calc(100vw - 24px);
-}
-
-:global(.diary-select-popper.is-grid .el-select-dropdown__list)
-{
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    padding: 8px;
-}
-
-:global(.diary-select-popper.is-grid .el-select-dropdown__wrap)
-{
-    max-height: min(420px, 60vh);
-}
-
-:global(.diary-select-popper.is-grid .el-select-dropdown__item)
-{
-    display: flex;
-    width: auto;
-    height: auto;
-    min-height: 44px;
-    align-items: center;
-    margin: 0;
-    padding: 8px 10px;
-    overflow: hidden;
-    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-    border-radius: var(--radius-control);
-    line-height: 1.35;
-    white-space: normal;
-}
-
-:global(.diary-select-popper.is-grid .el-select-dropdown__item.is-hovering)
-{
-    border-color: color-mix(in srgb, var(--primary) 24%, var(--border));
-    background: color-mix(in srgb, var(--primary) 8%, var(--card-bg));
-}
-
-:global(.diary-select-popper.is-grid .el-select-dropdown__item.is-selected)
-{
-    background: color-mix(in srgb, var(--primary) 11%, var(--card-bg));
-    color: var(--primary-strong);
-}
-
-:global(.diary-select-popper.is-grid .el-select-dropdown__item.is-selected .el-icon)
-{
-    display: none;
-}
-
 @media (max-width: 760px)
 {
     .diary-context-editor
-    {
-        grid-template-columns: 1fr;
-    }
-
-    :global(.diary-select-popper.is-grid .el-select-dropdown__list)
     {
         grid-template-columns: 1fr;
     }
