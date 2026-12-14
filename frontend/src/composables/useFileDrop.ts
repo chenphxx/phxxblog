@@ -161,6 +161,7 @@ export function useFileDrop()
                 paired_at: null,
                 can_upload: false,
                 pending_count: 0,
+                devices: state.session?.devices ?? [],
             }
             state.files = []
             state.error = ''
@@ -190,14 +191,16 @@ export function useFileDrop()
         state.files = state.files.filter((row) => row.id !== item.id)
     }
 
-    async function revokePairing(): Promise<void>
+    async function revokePairing(pairingId?: number): Promise<void>
     {
-        if (!state.session?.pairing_id) return
+        const targetId = pairingId ?? state.session?.pairing_id
+        if (!targetId) return
         state.actionLoading = true
         try
         {
-            state.session = await fileDropApi.revoke(state.session.pairing_id)
-            state.pairingUrl = ''
+            const revokingPending = state.session?.status === 'pending' && state.session.pairing_id === targetId
+            state.session = await fileDropApi.revoke(targetId)
+            if (revokingPending) state.pairingUrl = ''
         } finally
         {
             state.actionLoading = false

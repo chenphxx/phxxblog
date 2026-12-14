@@ -58,6 +58,15 @@ class FileDropOut(BaseModel):
     expires_at: datetime
 
 
+class PairedDeviceOut(BaseModel):
+    """当前仍有效的已配对手机设备"""
+
+    pairing_id: int
+    paired_at: datetime | None
+    expires_at: datetime
+    is_latest: bool
+
+
 class PairingStatusOut(BaseModel):
     """电脑端配对状态与待处理数量"""
 
@@ -68,3 +77,4 @@ class PairingStatusOut(BaseModel):
     paired_at: datetime | None
     can_upload: bool
     pending_count: int
+    devices: list[PairedDeviceOut] = Field(default_factory=list)

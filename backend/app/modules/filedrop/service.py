@@ -22,6 +22,7 @@ from app.schemas.file_drop import (
     DropTokenOut,
     FileDropOut,
     MobileSessionOut,
+    PairedDeviceOut,
     PairingCreatedOut,
     PairingStatusOut,
 )
@@ -525,6 +526,7 @@ def _pairing_status_out(
             paired_at=None,
             can_upload=False,
             pending_count=0,
+            devices=[],
         )
     expires_at = pairing.token_expires_at or pairing.expires_at
     pending_count = db.scalar(
@@ -535,6 +537,27 @@ def _pairing_status_out(
             FileDrop.expires_at > now,
         )
     )
+    device_rows = db.scalars(
+        select(FileDropPairing)
+        .where(
+            FileDropPairing.user_id == pairing.user_id,
+            FileDropPairing.status == PAIRING_PAIRED,
+            FileDropPairing.token_expires_at.is_not(None),
+            FileDropPairing.token_expires_at > now,
+        )
+        .order_by(FileDropPairing.paired_at.desc(), FileDropPairing.id.desc())
+    ).all()
+    latest_device_id = device_rows[0].id if device_rows else None
+    devices = [
+        PairedDeviceOut(
+            pairing_id=row.id,
+            paired_at=row.paired_at,
+            expires_at=row.token_expires_at,
+            is_latest=row.id == latest_device_id,
+        )
+        for row in device_rows
+        if row.token_expires_at is not None
+    ]
     return PairingStatusOut(
         pairing_id=pairing.id,
         status=pairing.status,
@@ -547,6 +570,7 @@ def _pairing_status_out(
             and pairing.token_expires_at > now
         ),
         pending_count=pending_count or 0,
+        devices=devices,
     )
 
 

@@ -192,6 +192,15 @@ export interface FileDropSession
     expires_at: string
 }
 
+/** 当前仍有效的已配对手机 */
+export interface FileDropPairedDevice
+{
+    pairing_id: number
+    paired_at?: string | null
+    expires_at: string
+    is_latest: boolean
+}
+
 /** 电脑端配对状态与待处理数量 */
 export interface FileDropPairingState
 {
@@ -202,6 +211,7 @@ export interface FileDropPairingState
     paired_at?: string | null
     can_upload: boolean
     pending_count: number
+    devices: FileDropPairedDevice[]
 }
 
 export interface ArchiveGroup

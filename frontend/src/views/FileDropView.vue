@@ -476,9 +476,11 @@ onBeforeUnmount(() =>
 <style scoped>
 .filedrop-page
 {
+    width: 100%;
     min-height: 100vh;
     min-height: 100dvh;
     padding: max(22px, env(safe-area-inset-top)) 18px max(34px, env(safe-area-inset-bottom));
+    overflow-x: clip;
     color: var(--el-text-color-primary);
     background:
         radial-gradient(circle at 8% 0%, color-mix(in srgb, var(--el-color-primary) 20%, transparent), transparent 34rem),
@@ -642,6 +644,10 @@ onBeforeUnmount(() =>
 
 .filedrop-upload-panel
 {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     padding: 18px;
 }
 
@@ -658,6 +664,7 @@ onBeforeUnmount(() =>
 {
     display: flex;
     width: 100%;
+    min-width: 0;
     min-height: 126px;
     padding: 22px;
     align-items: center;
@@ -701,10 +708,20 @@ onBeforeUnmount(() =>
     display: block;
 }
 
+.filedrop-picker > span:last-child
+{
+    min-width: 0;
+    flex: 1;
+}
+
 .filedrop-picker strong
 {
+    max-width: 100%;
     margin-bottom: 5px;
+    overflow: hidden;
     font-size: 16px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .filedrop-picker small
@@ -734,15 +751,23 @@ onBeforeUnmount(() =>
 .filedrop-tasks
 {
     display: grid;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     gap: 10px;
     margin-top: 16px;
+    overflow: hidden;
 }
 
 .filedrop-task
 {
     display: flex;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
     align-items: center;
     gap: 11px;
+    overflow: hidden;
     padding: 12px;
     border: 1px solid var(--el-border-color-extra-light);
     border-radius: 14px;
@@ -765,21 +790,29 @@ onBeforeUnmount(() =>
 .filedrop-task-body
 {
     min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     flex: 1;
 }
 
 .filedrop-task-heading
 {
     display: flex;
+    min-width: 0;
+    max-width: 100%;
     align-items: baseline;
     gap: 8px;
+    overflow: hidden;
 }
 
 .filedrop-task-heading strong
 {
+    display: block;
+    width: 0;
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
-    flex: 1;
+    flex: 1 1 0;
     font-size: 13px;
     text-overflow: ellipsis;
     white-space: nowrap;

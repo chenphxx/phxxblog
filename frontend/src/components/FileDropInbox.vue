@@ -26,9 +26,11 @@ const statusText = computed(() =>
     const status = state.session?.status
     if (!status || !state.session?.pairing_id) return '用手机扫码投递文件'
     if (status === 'pending') return '等待手机扫码配对'
-    if (status === 'paired' && state.session.can_upload)
+    const deviceCount = state.session.devices.length
+    if (deviceCount > 0)
     {
-        return pendingCount.value > 0 ? `${pendingCount.value} 个文件待插入` : '手机已连接, 等待投递'
+        const connected = `${deviceCount} 台设备已连接`
+        return pendingCount.value > 0 ? `${pendingCount.value} 个文件待插入 · ${connected}` : `${connected}, 等待投递`
     }
     if (status === 'revoked') return '配对已撤销, 已收文件仍保留'
     if (status === 'expired') return '配对已过期, 已收文件仍保留'
@@ -38,7 +40,7 @@ const statusText = computed(() =>
 const pairingButtonText = computed(() =>
 {
     if (state.session?.status === 'pending' && state.pairingUrl) return '查看二维码'
-    if (state.session?.status === 'paired' && state.session.can_upload) return '配对管理'
+    if (state.session?.devices.length) return '设备管理'
     return '手机配对'
 })
 
@@ -63,7 +65,7 @@ async function openPairing()
         state.dialogVisible = true
         return
     }
-    if (state.session?.status === 'paired' && state.session.can_upload)
+    if (state.session?.devices.length)
     {
         state.dialogVisible = true
         return
@@ -97,11 +99,11 @@ async function regeneratePairing()
     await fileDrop.createPairing()
 }
 
-async function revokePairing()
+async function revokePairing(pairingId?: number)
 {
     try
     {
-        await fileDrop.revokePairing()
+        await fileDrop.revokePairing(pairingId)
         ElMessage.success('配对已撤销')
     } catch
     {
