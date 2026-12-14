@@ -3,16 +3,21 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { chronicleApi, mediaApi } from '@/api'
+import FileDropInbox from '@/components/FileDropInbox.vue'
 import VditorEditor from '@/components/VditorEditor.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
 import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
+import { useFileDrop } from '@/composables/useFileDrop'
 import { useAuthStore } from '@/stores/auth'
+import type { FileDropItem } from '@/types'
+import { buildFileDropMarkdown, type FileDropDragPayload } from '@/utils/fileDrop'
 import { hasPermission } from '@/utils/permission'
 import { POST_STATUS_TEXT } from '@/utils/postStatus'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const fileDrop = useFileDrop()
 const editorRef = ref<InstanceType<typeof VditorEditor> | null>(null)
 const loading = ref(false)
 const checkingAccess = ref(true)
@@ -35,6 +40,9 @@ const form = reactive
 
 const currentId = computed(() => Number(route.params.id) || 0)
 const isEdit = computed(() => currentId.value > 0)
+const canUseFileDrop = computed(() =>
+    hasPermission(auth.user, 'post:create') || hasPermission(auth.user, 'media:manage'),
+)
 
 function resetForm()
 {
@@ -99,6 +107,29 @@ async function uploadCover(options: { file: File })
     {
         uploadingCover.value = false
     }
+}
+
+async function markFileDropConsumed(id: number)
+{
+    try
+    {
+        await fileDrop.consumeFile({ id })
+    } catch
+    {
+        // 内容已经插入; API 层提示同步失败, 收件箱状态会在下一次轮询时纠正
+    }
+}
+
+async function insertFileDrop(item: FileDropItem)
+{
+    const markdown = buildFileDropMarkdown(item)
+    if (!markdown || !editorRef.value?.insertValue(markdown)) return
+    await markFileDropConsumed(item.id)
+}
+
+async function markDraggedFileConsumed(payload: FileDropDragPayload)
+{
+    await markFileDropConsumed(payload.id)
 }
 
 async function save(targetStatus?: number)
@@ -177,6 +208,8 @@ async function remove()
                 </template>
             </AdminPageToolbar>
 
+            <FileDropInbox v-if="canUseFileDrop" @insert="insertFileDrop" />
+
             <div class="card edit-card">
                 <el-form label-position="top">
                     <el-form-item label="标题">
@@ -223,7 +256,11 @@ async function remove()
                     </el-form-item>
 
                     <el-form-item class="content-field" label="正文">
-                        <VditorEditor ref="editorRef" v-model="form.content_md" />
+                        <VditorEditor
+                            ref="editorRef"
+                            v-model="form.content_md"
+                            @filedrop-insert="markDraggedFileConsumed"
+                        />
                     </el-form-item>
                 </el-form>
             </div>
