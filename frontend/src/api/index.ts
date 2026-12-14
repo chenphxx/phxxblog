@@ -12,8 +12,11 @@ import type
     DiaryEditorOptions,
     DiaryEntry,
     DiaryLocationOption,
+    DiaryLocationMergePayload,
+    DiaryOptionMergeResult,
     DiaryPayload,
     DiaryStatus,
+    DiaryStatusMergePayload,
     HistoryEvent,
     ImportCheckResult,
     ImportResult,
@@ -173,6 +176,10 @@ export const diaryApi =
     createStatusOption: (data: DiaryStatus) => http.post<DiaryEditorOptions>('/diaries/options/statuses', data),
     createLocationOption: (data: DiaryLocationOption) =>
         http.post<DiaryEditorOptions>('/diaries/options/locations', data),
+    mergeStatusOptions: (data: DiaryStatusMergePayload) =>
+        http.post<DiaryOptionMergeResult>('/diaries/options/statuses/merge', data),
+    mergeLocationOptions: (data: DiaryLocationMergePayload) =>
+        http.post<DiaryOptionMergeResult>('/diaries/options/locations/merge', data),
     create: (data: DiaryPayload) => http.post<DiaryEntry>('/diaries', data),
     update: (id: number, data: DiaryPayload) => http.put<DiaryEntry>(`/diaries/${id}`, data),
     remove: (id: number) => http.delete<null>(`/diaries/${id}`),

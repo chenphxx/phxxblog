@@ -23,9 +23,11 @@ from app.modules.registry import registry
 from app.modules.state import module_config, set_module_config
 from app.schemas.diary import (
     DiaryIn,
+    DiaryLocationMergeIn,
     DiaryLocationOptionIn,
     DiaryOut,
     DiaryStatus,
+    DiaryStatusMergeIn,
     DiaryStatusOptionIn,
 )
 from app.services.archive import (
@@ -213,6 +215,141 @@ def _location_emojis(config: dict) -> tuple[dict[str, str], dict[str, str]]:
     for note in duplicate_notes:
         by_note.pop(note, None)
     return by_address, by_note
+
+
+def _merge_sources(values: list[str], *, limit: int) -> list[str]:
+    """规范化合并来源并去重"""
+    result: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        text = _text(value, limit=limit)
+        if text and text not in seen:
+            result.append(text)
+            seen.add(text)
+    if len(result) < 2:
+        raise HTTPException(status_code=400, detail="请至少选择两个不同的选项")
+    return result
+
+
+def _replace_merged_option(
+    rows: list[dict],
+    *,
+    key: str,
+    sources: set[str],
+    target: dict,
+    missing_message: str,
+) -> list[dict]:
+    """用合并后的目标行替换来源行, 并保持首次出现的位置"""
+    existing_values = {_text(row.get(key)) for row in rows if isinstance(row, dict)}
+    if not sources.issubset(existing_values):
+        raise HTTPException(status_code=400, detail=missing_message)
+
+    target_value = _text(target.get(key))
+    first_index = min(
+        index
+        for index, row in enumerate(rows)
+        if _text(row.get(key)) in sources or _text(row.get(key)) == target_value
+    )
+    result: list[dict] = []
+    inserted = False
+    for index, row in enumerate(rows):
+        value = _text(row.get(key))
+        if index == first_index:
+            result.append(target)
+            inserted = True
+        if value in sources or value == target_value:
+            continue
+        result.append(row)
+    if not inserted:
+        result.append(target)
+    return result
+
+
+def _merge_status_options(db: Session, data: DiaryStatusMergeIn) -> int:
+    """合并状态选项, 并同步改写已有日记中的状态快照"""
+    sources = _merge_sources(data.sources, limit=20)
+    text = _text(data.text, limit=20)
+    if not text:
+        raise HTTPException(status_code=400, detail="合并后的状态文案不能为空")
+    emoji = _text(data.emoji, limit=16)
+    image_url = _normalize_image_url(data.image_url, strict=False) or ""
+    spec = _diary_spec()
+    config = module_config(db, spec)
+    target_option = {"text": text, "emoji": emoji, "image_url": image_url}
+    rows = _replace_merged_option(
+        list(config.get("status_options", [])),
+        key="text",
+        sources=set(sources),
+        target=target_option,
+        missing_message="状态选项不存在或已被修改, 请刷新后重试",
+    )
+
+    source_set = set(sources)
+    target_snapshot = {
+        "text": text,
+        "emoji": emoji or None,
+        "image_url": image_url or None,
+    }
+    updated_entries = 0
+    for entry in db.query(DiaryEntry).all():
+        if not isinstance(entry.statuses, list):
+            continue
+        merged: list[dict] = []
+        seen: set[str] = set()
+        for item in entry.statuses:
+            if not isinstance(item, dict):
+                continue
+            item_text = _text(item.get("text"), limit=20)
+            if not item_text:
+                continue
+            current = (
+                dict(target_snapshot)
+                if item_text in source_set or item_text == text
+                else dict(item)
+            )
+            current_text = _text(current.get("text"), limit=20)
+            if current_text in seen:
+                continue
+            seen.add(current_text)
+            merged.append(current)
+        if merged != entry.statuses:
+            entry.statuses = merged or None
+            updated_entries += 1
+
+    set_module_config(db, spec, {"status_options": rows})
+    return updated_entries
+
+
+def _merge_location_options(db: Session, data: DiaryLocationMergeIn) -> int:
+    """合并常用地点, 并同步改写已有日记中的地点快照"""
+    sources = _merge_sources(data.sources, limit=200)
+    address = _text(data.address, limit=200)
+    if not address:
+        raise HTTPException(status_code=400, detail="合并后的地点文案不能为空")
+    emoji = _text(data.emoji, limit=16)
+    note = _text(data.note, limit=255)
+    spec = _diary_spec()
+    config = module_config(db, spec)
+    target_option = {"address": address, "emoji": emoji, "note": note}
+    rows = _replace_merged_option(
+        list(config.get("locations", [])),
+        key="address",
+        sources=set(sources),
+        target=target_option,
+        missing_message="常用地点不存在或已被修改, 请刷新后重试",
+    )
+
+    source_set = set(sources)
+    updated_entries = 0
+    for entry in db.query(DiaryEntry).all():
+        if entry.location_address not in source_set and entry.location_address != address:
+            continue
+        entry.location_address = address
+        entry.location_note = note or None
+        updated_entries += 1
+
+    set_module_config(db, spec, {"locations": rows})
+    return updated_entries
 
 
 def _diary_view(
@@ -726,6 +863,37 @@ def create_status_option(
     return ok(_diary_options(db), "状态选项已添加")
 
 
+@router.post("/options/statuses/merge", response_model=dict)
+def merge_status_options(
+    data: DiaryStatusMergeIn,
+    request: Request,
+    user: User = Depends(require_permission(Perm.DIARY_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    """合并多个状态选项, 并同步更新已有日记中的状态快照"""
+    updated_entries = _merge_status_options(db, data)
+    db.commit()
+    write_operation_log(
+        db,
+        request=request,
+        user=user,
+        module="diary",
+        action="merge_status_options",
+        detail={
+            "sources": data.sources,
+            "text": data.text,
+            "updated_entries": updated_entries,
+        },
+    )
+    return ok(
+        {
+            "options": _diary_options(db),
+            "updated_entries": updated_entries,
+        },
+        "状态选项已合并",
+    )
+
+
 @router.post("/options/locations", response_model=dict)
 def create_location_option(
     data: DiaryLocationOptionIn,
@@ -754,6 +922,37 @@ def create_location_option(
         detail={"address": address},
     )
     return ok(_diary_options(db), "地点已添加")
+
+
+@router.post("/options/locations/merge", response_model=dict)
+def merge_location_options(
+    data: DiaryLocationMergeIn,
+    request: Request,
+    user: User = Depends(require_permission(Perm.DIARY_MANAGE)),
+    db: Session = Depends(get_db),
+):
+    """合并多个常用地点, 并同步更新已有日记中的地点快照"""
+    updated_entries = _merge_location_options(db, data)
+    db.commit()
+    write_operation_log(
+        db,
+        request=request,
+        user=user,
+        module="diary",
+        action="merge_location_options",
+        detail={
+            "sources": data.sources,
+            "address": data.address,
+            "updated_entries": updated_entries,
+        },
+    )
+    return ok(
+        {
+            "options": _diary_options(db),
+            "updated_entries": updated_entries,
+        },
+        "地点选项已合并",
+    )
 
 
 @router.get("/export", response_model=None)

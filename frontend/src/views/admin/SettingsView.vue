@@ -186,9 +186,12 @@ onMounted(load)
                     <ModuleSettingField
                         v-for="setting in item.settings"
                         :key="setting.key"
+                        :module-id="item.id"
                         :setting="setting"
                         :value="draftSettings[item.id]?.[setting.key]"
+                        :merge-disabled="dirty"
                         @update:value="(value: ModuleSettingValue) => updateSetting(item.id, setting.key, value)"
+                        @merged="load"
                     />
                 </div>
             </section>

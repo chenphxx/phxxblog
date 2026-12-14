@@ -340,8 +340,17 @@ onMounted(fileDrop.startPolling)
     max-height: 230px;
     padding: 10px;
     overflow: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
     border-top: 1px solid var(--border);
     background: color-mix(in srgb, var(--accent) 2%, var(--bg));
+}
+
+.filedrop-inbox-body::-webkit-scrollbar
+{
+    display: none;
+    width: 0;
+    height: 0;
 }
 
 .filedrop-inbox-grid

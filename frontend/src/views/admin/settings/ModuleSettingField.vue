@@ -1,9 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Delete } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import { diaryApi } from '@/api'
 import MarkdownView from '@/components/MarkdownView.vue'
-import type { ConfigRow, ModuleSettingSpec, ModuleSettingValue } from '@/types'
+import type
+{
+    ConfigRow,
+    DiaryEditorOptions,
+    ModuleSettingSpec,
+    ModuleSettingValue,
+} from '@/types'
 import { EMOJI_OPTIONS } from '@/utils/emojiOptions'
 import { rowsOf, textOf } from '@/utils/moduleConfig'
 import { countWords } from '@/utils/textStats'
@@ -18,11 +25,17 @@ import { countWords } from '@/utils/textStats'
  */
 const props = defineProps<
 {
+    moduleId?: string
     setting: ModuleSettingSpec
     value: ModuleSettingValue | undefined
+    mergeDisabled?: boolean
 }>()
 
-const emit = defineEmits<{ (e: 'update:value', value: ModuleSettingValue): void }>()
+const emit = defineEmits<
+{
+    (e: 'update:value', value: ModuleSettingValue): void
+    (e: 'merged', options: DiaryEditorOptions): void
+}>()
 
 /**
  * 行列表的列名是技术键名(name/url/icon), 后台要给人看
@@ -44,10 +57,37 @@ const COLUMN_LABELS: Record<string, string> =
 
 /** 多行文本是否切到渲染预览(与原先系统设置页的 README 编辑一致) */
 const preview = ref(false)
+const selectedRows = ref<number[]>([])
+const mergeVisible = ref(false)
+const merging = ref(false)
+const mergeForm = ref({ label: '', emoji: '', note: '' })
 
 const text = computed(() => textOf(props.value))
 const rows = computed(() => rowsOf(props.value))
 const words = computed(() => countWords(text.value))
+const mergeKind = computed<'status' | 'location' | null>(() =>
+{
+    if (props.moduleId !== 'diary') return null
+    if (props.setting.key === 'status_options') return 'status'
+    if (props.setting.key === 'locations') return 'location'
+    return null
+})
+const canMerge = computed(() => mergeKind.value !== null)
+const mergeTitle = computed(() => (mergeKind.value === 'location' ? '合并常用地点' : '合并状态选项'))
+const mergeLabelField = computed(() => (mergeKind.value === 'location' ? '地点文案' : '状态文案'))
+const mergeOptionLabel = computed(() => (mergeKind.value === 'location' ? '地址' : '状态文案'))
+const mergeLabelLimit = computed(() => (mergeKind.value === 'location' ? 200 : 20))
+const selectedCount = computed(() => selectedRows.value.length)
+const mergeButtonDisabled = computed(() => props.mergeDisabled || selectedCount.value < 2)
+
+watch
+(
+    () => rows.value.length,
+    () =>
+    {
+        selectedRows.value = selectedRows.value.filter((index) => index < rows.value.length)
+    },
+)
 
 /** 行列表里某个单元格的值(缺列按空串处理) */
 function cellOf(row: ConfigRow, column: string): string
@@ -94,6 +134,80 @@ function removeRow(index: number)
         'update:value',
         rows.value.filter((_, i) => i !== index),
     )
+    selectedRows.value = []
+}
+
+function toggleRow(index: number, checked: boolean)
+{
+    if (checked)
+    {
+        selectedRows.value = [...new Set([...selectedRows.value, index])].sort((a, b) => a - b)
+        return
+    }
+    selectedRows.value = selectedRows.value.filter((item) => item !== index)
+}
+
+/** 打开合并对话框, 默认继承第一条已选选项的文案与 Emoji */
+function openMergeDialog()
+{
+    if (props.mergeDisabled)
+    {
+        ElMessage.warning('请先保存当前修改, 再合并选项')
+        return
+    }
+    const selected = selectedRows.value
+        .map((index) => rows.value[index])
+        .filter((row): row is ConfigRow => Boolean(row))
+    if (selected.length < 2 || mergeKind.value === null)
+    {
+        ElMessage.warning('请至少勾选两个选项')
+        return
+    }
+    const first = selected[0]
+    const labelColumn = mergeKind.value === 'location' ? 'address' : 'text'
+    mergeForm.value =
+    {
+        label: cellOf(first, labelColumn),
+        emoji: cellOf(first, 'emoji'),
+        note: cellOf(first, 'note'),
+    }
+    mergeVisible.value = true
+}
+
+/** 提交合并; 后端会同时更新选项配置和已有日记快照 */
+async function runMerge()
+{
+    const kind = mergeKind.value
+    const label = mergeForm.value.label.trim()
+    if (!kind || !label || selectedCount.value < 2) return
+    const selected = selectedRows.value
+        .map((index) => rows.value[index])
+        .filter((row): row is ConfigRow => Boolean(row))
+    const sources = selected.map((row) => cellOf(row, kind === 'location' ? 'address' : 'text'))
+    merging.value = true
+    try
+    {
+        const result = kind === 'location'
+            ? await diaryApi.mergeLocationOptions({
+                sources,
+                address: label,
+                emoji: mergeForm.value.emoji || null,
+                note: mergeForm.value.note.trim() || null,
+            })
+            : await diaryApi.mergeStatusOptions({
+                sources,
+                text: label,
+                emoji: mergeForm.value.emoji || null,
+                image_url: null,
+            })
+        mergeVisible.value = false
+        selectedRows.value = []
+        ElMessage.success(`选项已合并, 同步更新了 ${result.updated_entries} 条日记`)
+        emit('merged', result.options)
+    } finally
+    {
+        merging.value = false
+    }
 }
 </script>
 
@@ -138,7 +252,38 @@ function removeRow(index: number)
         </template>
 
         <div v-else-if="setting.kind === 'rows'" class="rows-editor">
-            <div v-for="(row, index) in rows" :key="index" class="rows-row">
+            <div v-if="canMerge" class="rows-merge-toolbar">
+                <span class="muted">
+                    {{ selectedCount ? `已选择 ${selectedCount} 项` : '勾选至少两个选项后可合并为一个' }}
+                </span>
+                <el-tooltip
+                    content="请先保存当前修改, 再合并选项"
+                    :disabled="!mergeDisabled"
+                    placement="top"
+                >
+                    <span>
+                        <el-button
+                            size="small"
+                            :disabled="mergeButtonDisabled"
+                            @click="openMergeDialog"
+                        >
+                            合并所选
+                        </el-button>
+                    </span>
+                </el-tooltip>
+            </div>
+            <div
+                v-for="(row, index) in rows"
+                :key="index"
+                class="rows-row"
+                :class="{ 'is-selected': selectedRows.includes(index) }"
+            >
+                <el-checkbox
+                    v-if="canMerge"
+                    :model-value="selectedRows.includes(index)"
+                    :aria-label="`选择要合并的${mergeOptionLabel}`"
+                    @change="(checked: string | number | boolean) => toggleRow(index, Boolean(checked))"
+                />
                 <span class="rows-index">{{ index + 1 }}</span>
                 <template v-for="column in setting.columns" :key="column">
                     <el-select
@@ -179,6 +324,64 @@ function removeRow(index: number)
             clearable
             @update:model-value="(next: string) => emit('update:value', next)"
         />
+
+        <el-dialog
+            v-model="mergeVisible"
+            :title="mergeTitle"
+            width="min(520px, calc(100vw - 24px))"
+            append-to-body
+            destroy-on-close
+        >
+            <el-alert type="warning" :closable="false" show-icon>
+                <template #title>合并会同步更新已有日记</template>
+                已选选项会替换为新的文案与 Emoji, 所有引用这些选项的日记记录会同时更新
+            </el-alert>
+            <el-form label-position="top" class="merge-form">
+                <el-form-item :label="mergeLabelField">
+                    <el-input
+                        v-model="mergeForm.label"
+                        :maxlength="mergeLabelLimit"
+                        show-word-limit
+                        placeholder="填写合并后的文案"
+                    />
+                </el-form-item>
+                <el-form-item label="Emoji">
+                    <el-select
+                        v-model="mergeForm.emoji"
+                        popper-class="emoji-select-popper"
+                        :fit-input-width="false"
+                        filterable
+                        allow-create
+                        default-first-option
+                        clearable
+                        placeholder="选择合并后的 Emoji"
+                    >
+                        <el-option v-for="emoji in EMOJI_OPTIONS" :key="emoji" :label="emoji" :value="emoji">
+                            <span class="emoji-option">{{ emoji }}</span>
+                        </el-option>
+                    </el-select>
+                </el-form-item>
+                <el-form-item v-if="mergeKind === 'location'" label="备注">
+                    <el-input
+                        v-model="mergeForm.note"
+                        maxlength="255"
+                        clearable
+                        placeholder="可选, 例如地点别名"
+                    />
+                </el-form-item>
+            </el-form>
+            <template #footer>
+                <el-button @click="mergeVisible = false">取消</el-button>
+                <el-button
+                    type="primary"
+                    :loading="merging"
+                    :disabled="!mergeForm.label.trim()"
+                    @click="runMerge"
+                >
+                    确认合并
+                </el-button>
+            </template>
+        </el-dialog>
     </div>
 </template>
 
@@ -237,12 +440,34 @@ function removeRow(index: number)
     --rows-gap: 10px;
 }
 
+.rows-merge-toolbar
+{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+    font-size: 12px;
+}
+
 .rows-row
 {
     display: flex;
     align-items: center;
     gap: var(--rows-gap);
     margin-bottom: 10px;
+}
+
+.rows-row.is-selected
+{
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--primary) 6%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--primary) 6%, transparent);
+}
+
+.rows-row > .el-checkbox
+{
+    flex: 0 0 auto;
 }
 
 .rows-index
@@ -326,6 +551,16 @@ function removeRow(index: number)
 .rows-editor > .el-button
 {
     margin-left: calc(var(--rows-index-width) + var(--rows-gap));
+}
+
+.merge-form
+{
+    margin-top: 16px;
+}
+
+.merge-form .el-select
+{
+    width: 100%;
 }
 
 @media (max-width: 720px)

@@ -377,6 +377,25 @@ export interface DiaryStatus
     image_url?: string | null
 }
 
+export interface DiaryStatusMergePayload extends DiaryStatus
+{
+    sources: string[]
+}
+
+export interface DiaryLocationMergePayload
+{
+    sources: string[]
+    address: string
+    emoji?: string | null
+    note?: string | null
+}
+
+export interface DiaryOptionMergeResult
+{
+    options: DiaryEditorOptions
+    updated_entries: number
+}
+
 export interface DiaryWeatherOption
 {
     value: DiaryWeather

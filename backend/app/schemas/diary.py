@@ -33,12 +33,24 @@ class DiaryStatusOptionIn(DiaryStatus):
     """后台或日记页快速新增的状态选项"""
 
 
+class DiaryStatusMergeIn(DiaryStatusOptionIn):
+    """把多个状态选项合并成一个"""
+
+    sources: list[str] = Field(min_length=2, max_length=100)
+
+
 class DiaryLocationOptionIn(BaseModel):
     """后台或日记页快速新增的地点选项"""
 
     address: str = Field(min_length=1, max_length=200)
     emoji: str | None = Field(default=None, max_length=16)
     note: str | None = Field(default=None, max_length=255)
+
+
+class DiaryLocationMergeIn(DiaryLocationOptionIn):
+    """把多个常用地点合并成一个"""
+
+    sources: list[str] = Field(min_length=2, max_length=100)
 
 
 class DiaryIn(BaseModel):
