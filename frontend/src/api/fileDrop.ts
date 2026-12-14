@@ -154,9 +154,9 @@ export const fileDropApi =
             params: pairingId ? { pairing_id: pairingId } : undefined,
             silent,
         }),
-    inbox: (pairingId: number, silent = false) =>
+    inbox: (pairingId?: number, silent = false) =>
         http.get<Page<FileDropItem>>('/filedrop/inbox', {
-            params: { pairing_id: pairingId, page_size: 100 },
+            params: { pairing_id: pairingId || undefined, page_size: 100 },
             silent,
         }),
     consume: (dropId: number) => http.post<FileDropItem>(`/filedrop/${dropId}/consume`),

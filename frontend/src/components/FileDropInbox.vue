@@ -8,7 +8,14 @@ import MediaPreview from '@/components/MediaPreview.vue'
 import { useFileDrop } from '@/composables/useFileDrop'
 import type { FileDropItem, MediaItem } from '@/types'
 
-const emit = defineEmits<{ (e: 'insert', item: FileDropItem): void }>()
+const props = withDefaults(defineProps<{ allowInsert?: boolean }>(), {
+    allowInsert: true,
+})
+const emit = defineEmits<
+{
+    (e: 'insert', item: FileDropItem): void
+    (e: 'received', item: FileDropItem): void
+}>()
 
 const fileDrop = useFileDrop()
 const { state } = fileDrop
@@ -30,7 +37,8 @@ const statusText = computed(() =>
     if (deviceCount > 0)
     {
         const connected = `${deviceCount} 台设备已连接`
-        return pendingCount.value > 0 ? `${pendingCount.value} 个文件待插入 · ${connected}` : `${connected}, 等待投递`
+        const waiting = props.allowInsert ? '个文件待插入' : '个新文件'
+        return pendingCount.value > 0 ? `${pendingCount.value} ${waiting} · ${connected}` : `${connected}, 等待投递`
     }
     if (status === 'revoked') return '配对已撤销, 已收文件仍保留'
     if (status === 'expired') return '配对已过期, 已收文件仍保留'
@@ -169,6 +177,7 @@ watch
         const arrived = pendingFiles.value.find((item) => !previousIds.has(item.id))
         if (!arrived) return
         expanded.value = true
+        emit('received', arrived)
         ElMessage.success({ message: `手机投递了新文件: ${arrived.name}`, grouping: true })
     },
 )
@@ -219,8 +228,9 @@ onMounted(fileDrop.startPolling)
                     v-for="item in state.files"
                     :key="item.id"
                     :item="item"
+                    :allow-insert="allowInsert"
                     @preview="openPreview"
-                    @insert="emit('insert', $event)"
+                    @insert="allowInsert && emit('insert', $event)"
                     @remove="removeFile"
                 />
             </div>

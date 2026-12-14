@@ -57,14 +57,8 @@ export function useFileDrop()
         const currentPairingId = state.session?.pairing_id ?? undefined
         const session = await fileDropApi.status(currentPairingId, silent)
         state.session = session
-        if (session.pairing_id)
-        {
-            const page = await fileDropApi.inbox(session.pairing_id, silent)
-            state.files = page.items
-        } else
-        {
-            state.files = []
-        }
+        const page = await fileDropApi.inbox(undefined, silent)
+        state.files = page.items
         state.initialized = true
         state.pollingError = ''
     }
@@ -163,7 +157,6 @@ export function useFileDrop()
                 pending_count: 0,
                 devices: state.session?.devices ?? [],
             }
-            state.files = []
             state.error = ''
             state.dialogVisible = true
             scheduleNext()

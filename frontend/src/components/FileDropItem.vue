@@ -6,7 +6,9 @@ import { formatDateTime } from '@/utils/datetime'
 import { writeFileDropDrag } from '@/utils/fileDrop'
 import { formatFileSize } from '@/utils/format'
 
-const props = defineProps<{ item: FileDropItem }>()
+const props = withDefaults(defineProps<{ item: FileDropItem; allowInsert?: boolean }>(), {
+    allowInsert: true,
+})
 const emit = defineEmits<
 {
     (e: 'preview', item: FileDropItem): void
@@ -17,11 +19,13 @@ const emit = defineEmits<
 const isImage = computed(() => props.item.type === 'image' && props.item.mime_type !== 'image/svg+xml')
 const statusLabel = computed(() =>
 {
+    if (!props.allowInsert && props.item.status === 'pending') return '已收到'
     if (props.item.status === 'consumed') return '已使用'
     if (props.item.status === 'expired') return '已过期'
     return '待插入'
 })
 const canInsert = computed(() => props.item.available && props.item.status !== 'expired')
+const canDrag = computed(() => props.allowInsert && canInsert.value)
 
 function onDragStart(event: DragEvent)
 {
@@ -33,7 +37,7 @@ function onDragStart(event: DragEvent)
     <article
         class="filedrop-item"
         :class="[`is-${item.status}`, { 'is-unavailable': !item.available }]"
-        :draggable="item.available && item.status !== 'expired'"
+        :draggable="canDrag"
         @dragstart="onDragStart"
     >
         <button
@@ -59,6 +63,7 @@ function onDragStart(event: DragEvent)
 
         <div class="filedrop-item-actions">
             <el-button
+                v-if="allowInsert"
                 type="primary"
                 size="small"
                 :disabled="!canInsert"

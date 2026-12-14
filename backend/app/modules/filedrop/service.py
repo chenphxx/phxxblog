@@ -472,7 +472,10 @@ def list_inbox(
     page: int,
     page_size: int,
 ) -> tuple[list[FileDropOut], int]:
-    """查询当前用户的收件箱文件"""
+    """查询当前用户的收件箱文件
+
+    未指定配对会话时返回当前用户的全部投递历史; 传入 pairing_id 时只筛选该设备
+    """
     now = _now()
     config = _config(db)
     _mark_file_drops_expired(db, user_id, now)
@@ -480,25 +483,10 @@ def list_inbox(
     _cleanup_inactive_pairings(db, user_id, now, int(config["retention_days"]))
     db.commit()
 
+    query = select(FileDrop).where(FileDrop.user_id == user_id)
     if pairing_id is not None:
         pairing = _owned_pairing(db, user_id, pairing_id)
-    else:
-        pairing = db.scalar(
-            select(FileDropPairing)
-            .where(
-                FileDropPairing.user_id == user_id,
-                FileDropPairing.status.in_((PAIRING_PENDING, PAIRING_PAIRED)),
-            )
-            .order_by(FileDropPairing.id.desc())
-            .limit(1)
-        )
-    if pairing is None:
-        return [], 0
-
-    query = select(FileDrop).where(
-        FileDrop.user_id == user_id,
-        FileDrop.pairing_id == pairing.id,
-    )
+        query = query.where(FileDrop.pairing_id == pairing.id)
     if drop_status is not None:
         query = query.where(FileDrop.status == drop_status)
     else:

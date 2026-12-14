@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { mediaApi } from '@/api'
 import type { MediaItem } from '@/types'
+import FileDropInbox from '@/components/FileDropInbox.vue'
 import LazyImage from '@/components/LazyImage.vue'
 import MediaPreview from '@/components/MediaPreview.vue'
 import ListPager from '@/components/ListPager.vue'
@@ -152,6 +153,11 @@ async function removeSelected()
     load()
 }
 
+function onFileDropReceived()
+{
+    void load()
+}
+
 /** 预览浮层的下标, null 表示未打开 */
 const previewIndex = ref<number | null>(null)
 
@@ -204,6 +210,8 @@ onBeforeUnmount(() =>
                 <el-button type="danger" :disabled="!selected.length" @click="removeSelected">删除选中</el-button>
             </template>
         </AdminPageToolbar>
+
+        <FileDropInbox :allow-insert="false" @received="onFileDropReceived" />
 
         <div ref="gridRef" v-loading="loading" class="media-grid">
             <!-- 点卡片任意位置预览; 勾选框与操作按钮上的点击不冒泡到这里 -->
