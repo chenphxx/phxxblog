@@ -47,8 +47,8 @@ const quickAddKind = ref<'status' | 'location'>('status')
 const contextTouched = ref(false)
 const gezhiImportVisible = ref(false)
 const keywordFilter = ref('')
-const statusFilter = ref('')
-const locationFilter = ref('')
+const statusFilter = ref<string[]>([])
+const locationFilter = ref<string[]>([])
 const form = ref<DiaryPayload>(
 {
     content_md: '',
@@ -195,21 +195,34 @@ const locationFilterOptions = computed<DiaryFilterLocation[]>(() =>
 })
 
 const hasActiveFilters = computed(() =>
-    Boolean(keywordFilter.value.trim() || statusFilter.value || locationFilter.value),
+    Boolean(keywordFilter.value.trim() || statusFilter.value.length || locationFilter.value.length),
 )
 
-/** 关键词, 状态和地点处于同一层级, 多个条件同时生效 */
+/** 关键词, 状态和地点处于同一层级; 同一维度内多选取并集, 不同维度之间取交集 */
 const filteredEntries = computed(() =>
 {
     const keyword = keywordFilter.value.trim().toLocaleLowerCase()
+    const selectedStatuses = new Set(statusFilter.value)
+    const selectedLocations = new Set(locationFilter.value)
     return entries.value.filter((entry) =>
     {
         if (keyword && !entry.content_md.toLocaleLowerCase().includes(keyword)) return false
-        if (statusFilter.value && !(entry.statuses ?? []).some((item) => item.text.trim() === statusFilter.value))
+        if
+        (
+            selectedStatuses.size
+            && !(entry.statuses ?? []).some((item) => selectedStatuses.has(item.text.trim()))
+        )
         {
             return false
         }
-        if (locationFilter.value && (entry.location_address ?? '').trim() !== locationFilter.value) return false
+        if
+        (
+            selectedLocations.size
+            && !selectedLocations.has((entry.location_address ?? '').trim())
+        )
+        {
+            return false
+        }
         return true
     })
 })
@@ -248,8 +261,8 @@ function locationFilterLabel(item: DiaryFilterLocation): string
 function clearFilters()
 {
     keywordFilter.value = ''
-    statusFilter.value = ''
-    locationFilter.value = ''
+    statusFilter.value = []
+    locationFilter.value = []
 }
 
 /**
@@ -850,7 +863,7 @@ onBeforeUnmount(() =>
             />
         </div>
 
-        <!-- 关键词, 状态与地点处于同一级, 多个条件同时生效 -->
+        <!-- 关键词, 状态与地点处于同一级; 状态和地点支持多选 -->
         <section v-if="entries.length" class="card diary-filter-card" aria-label="筛选日记">
             <div class="diary-filter-heading">
                 <div>
@@ -871,6 +884,10 @@ onBeforeUnmount(() =>
                 />
                 <el-select
                     v-model="statusFilter"
+                    multiple
+                    collapse-tags
+                    collapse-tags-tooltip
+                    :max-collapse-tags="2"
                     clearable
                     filterable
                     placeholder="全部状态"
@@ -899,6 +916,10 @@ onBeforeUnmount(() =>
                 </el-select>
                 <el-select
                     v-model="locationFilter"
+                    multiple
+                    collapse-tags
+                    collapse-tags-tooltip
+                    :max-collapse-tags="1"
                     clearable
                     filterable
                     placeholder="全部地点"
