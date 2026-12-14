@@ -16,7 +16,7 @@ SPEC = registry.register(
         settings=(
             ModuleSetting(
                 key="pair_ttl_minutes",
-                name="配对二维码有效期",
+                name="配对二维码有效期(分钟)",
                 default="5",
                 description="一次性配对凭证的有效分钟数",
                 kind="int",
@@ -25,7 +25,7 @@ SPEC = registry.register(
             ),
             ModuleSetting(
                 key="token_ttl_hours",
-                name="手机令牌有效期",
+                name="手机令牌有效期(小时)",
                 default="24",
                 description="配对成功后手机投递令牌的有效小时数",
                 kind="int",
@@ -53,7 +53,7 @@ SPEC = registry.register(
             ),
             ModuleSetting(
                 key="retention_days",
-                name="收件箱保留天数",
+                name="收件箱保留天数(天)",
                 default="7",
                 description="未使用投递记录在收件箱中的保留天数",
                 kind="int",
@@ -62,7 +62,7 @@ SPEC = registry.register(
             ),
             ModuleSetting(
                 key="poll_interval_seconds",
-                name="收件箱轮询间隔",
+                name="收件箱轮询间隔(秒)",
                 default="3",
                 description="电脑端检查新文件的间隔秒数",
                 kind="int",
