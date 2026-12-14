@@ -113,13 +113,19 @@ function step(delta: number)
 function onKeydown(event: KeyboardEvent)
 {
     if (!current.value) return
-    if (event.key === 'Escape') close()
-    else if (event.key === 'ArrowLeft') step(-1)
-    else if (event.key === 'ArrowRight') step(1)
+    const isEscape = event.key === 'Escape'
+    const isArrow = event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+    if (!isEscape && !isArrow) return
+
+    // 预览可能叠在弹窗之上, 必须在捕获阶段消费事件, 避免外层弹窗同时响应 Esc
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (isEscape) close()
+    else step(event.key === 'ArrowLeft' ? -1 : 1)
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onMounted(() => window.addEventListener('keydown', onKeydown, { capture: true }))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, { capture: true }))
 </script>
 
 <template>
