@@ -13,10 +13,12 @@ import type
     DiaryLocationOption,
     DiaryPayload,
     DiaryStatus,
+    FileDropItem,
 } from '@/types'
 import MarkdownView from '@/components/MarkdownView.vue'
 import VditorEditor from '@/components/VditorEditor.vue'
 import ContributionsChart from '@/components/ContributionsChart.vue'
+import FileDropInbox from '@/components/FileDropInbox.vue'
 import DiaryContextBadges from '@/components/diary/DiaryContextBadges.vue'
 import DiaryContextEditor from '@/components/diary/DiaryContextEditor.vue'
 import DiaryQuickAddDialog from '@/components/diary/DiaryQuickAddDialog.vue'
@@ -25,8 +27,10 @@ import GezhiImportDialog from '@/components/diary/GezhiImportDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useModulesStore } from '@/stores/modules'
 import ImportExportDialogs from '@/components/ImportExportDialogs.vue'
+import { useFileDrop } from '@/composables/useFileDrop'
 import { useImportExport } from '@/composables/useImportExport'
 import { formatDateTime } from '@/utils/datetime'
+import { buildFileDropMarkdown, type FileDropDragPayload } from '@/utils/fileDrop'
 
 const entries = ref<DiaryEntry[]>([])
 const contributions = ref<ContributionPoint[]>([])
@@ -54,6 +58,7 @@ const form = ref<DiaryPayload>(
 const contributionYear = ref<number | null>(null)
 const modules = useModulesStore()
 const auth = useAuthStore()
+const fileDrop = useFileDrop()
 const diaryMainRef = ref<HTMLElement | null>(null)
 
 /** 瀑布流的最小列宽与间距, 与下方样式保持一致 */
@@ -73,6 +78,11 @@ let editScrollLocked = false
  * 管理员身份隐藏这些入口 日记模块配成公开时, 访客仍能看列表, 但看不到管理按钮
  */
 const canManage = computed(() => auth.user?.role_codes.includes('admin') ?? false)
+const canUseFileDrop = computed(() =>
+    canManage.value
+    && (auth.user?.permission_codes.includes('post:create') === true
+        || auth.user?.permission_codes.includes('media:manage') === true),
+)
 
 const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 const ENTRY_KIND_OPTIONS: { value: DiaryEntryKind; label: string; description: string }[] = [
@@ -472,6 +482,29 @@ function insertQuestion(question: string)
     editorRef.value?.insertValue(`\n### ${question}\n\n`)
 }
 
+async function markFileDropConsumed(id: number)
+{
+    try
+    {
+        await fileDrop.consumeFile({ id })
+    } catch
+    {
+        // 内容已经插入; API 层提示同步失败, 收件箱状态会在下一次轮询时纠正
+    }
+}
+
+async function insertFileDrop(item: FileDropItem)
+{
+    const markdown = buildFileDropMarkdown(item)
+    if (!markdown || !editorRef.value?.insertValue(markdown)) return
+    await markFileDropConsumed(item.id)
+}
+
+async function markDraggedFileConsumed(payload: FileDropDragPayload)
+{
+    await markFileDropConsumed(payload.id)
+}
+
 watch
 (
     () => form.value.entry_date,
@@ -869,6 +902,10 @@ onBeforeUnmount(() =>
             append-to-body
             :lock-scroll="false"
         >
+            <FileDropInbox
+                v-if="canUseFileDrop && dialog"
+                @insert="insertFileDrop"
+            />
             <el-form label-position="top" class="diary-edit-form">
                 <div class="diary-edit-context">
                     <el-form-item label="记录类型">
@@ -914,7 +951,12 @@ onBeforeUnmount(() =>
                     @select="insertQuestion"
                 />
                 <el-form-item label="内容(Markdown, 支持图片/视频/附件/链接)">
-                    <VditorEditor ref="editorRef" v-model="form.content_md" :height="360" />
+                    <VditorEditor
+                        ref="editorRef"
+                        v-model="form.content_md"
+                        :height="360"
+                        @filedrop-insert="markDraggedFileConsumed"
+                    />
                 </el-form-item>
             </el-form>
             <template #footer>
