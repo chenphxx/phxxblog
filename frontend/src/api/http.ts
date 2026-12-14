@@ -3,6 +3,15 @@ import { ElMessage } from 'element-plus'
 import { clearSession, getAccessToken, getRefreshToken, saveTokens } from '@/utils/tokenStorage'
 import type { TokenPair } from '@/types'
 
+declare module 'axios'
+{
+    interface AxiosRequestConfig
+    {
+        /** 后台轮询等场景只更新自身的错误状态, 不弹出全局错误提示 */
+        silent?: boolean
+    }
+}
+
 /** 解包后的请求接口: get/post/put/delete 直接返回后端 data 字段 */
 interface Http
 {
@@ -153,7 +162,10 @@ rawAxios.interceptors.response.use
         {
             handleUnauthorized()
         }
-        ElMessage.error(message)
+        if (!error.config?.silent)
+        {
+            ElMessage.error(message)
+        }
         return Promise.reject(error)
     },
 )

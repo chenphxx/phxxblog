@@ -1,5 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { ADMIN_MODULE_ROUTES, FRONT_MODULE_ROUTES } from '@/modules/registry'
+import { ADMIN_MODULE_ROUTES, FRONT_MODULE_ROUTES, FRONT_STANDALONE_ROUTES } from '@/modules/registry'
 import { useModulesStore } from '@/stores/modules'
 import { getAccessToken } from '@/utils/tokenStorage'
 
@@ -36,6 +36,7 @@ const router = createRouter({
                 ...FRONT_MODULE_ROUTES,
             ],
         },
+        ...FRONT_STANDALONE_ROUTES,
         {
             path: '/admin/login',
             name: 'admin-login',

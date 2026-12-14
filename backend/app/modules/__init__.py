@@ -45,6 +45,7 @@ def build_registry() -> ModuleRegistry:
         contributions,
         dashboard,
         diary,
+        filedrop,
         fontsize,
         footer,
         history,

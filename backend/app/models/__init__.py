@@ -4,6 +4,7 @@ from app.models.analytics import DailyStat, VisitLog
 from app.models.chronicle import ChronicleEntry
 from app.models.comment import Comment
 from app.models.diary import DiaryEntry
+from app.models.file_drop import FileDrop, FileDropPairing
 from app.models.log import OperationLog
 from app.models.media import Media
 from app.models.post import Category, Post, PostLike, Tag, post_tags
@@ -25,6 +26,8 @@ __all__ = [
     "Comment",
     "DiaryEntry",
     "ChronicleEntry",
+    "FileDropPairing",
+    "FileDrop",
     "Media",
     "VisitLog",
     "DailyStat",

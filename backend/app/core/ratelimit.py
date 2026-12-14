@@ -19,9 +19,15 @@ from fastapi import HTTPException, status
 class LoginRateLimiter:
     """按 key(通常是 "IP:账号") 统计失败次数的滑动窗口限流器"""
 
-    def __init__(self, max_attempts: int = 10, window_seconds: int = 300) -> None:
+    def __init__(
+        self,
+        max_attempts: int = 10,
+        window_seconds: int = 300,
+        action: str = "登录尝试",
+    ) -> None:
         self.max_attempts = max_attempts
         self.window_seconds = window_seconds
+        self.action = action
         self._hits: dict[str, list[float]] = defaultdict(list)
         # 同一进程内 FastAPI 的同步端点跑在线程池里, 需要自己加锁
         self._lock = threading.Lock()
@@ -45,7 +51,7 @@ class LoginRateLimiter:
                 retry_after = int(self.window_seconds - (now - kept[0])) + 1
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail=f"登录尝试过于频繁, 请 {retry_after} 秒后重试",
+                    detail=f"{self.action}过于频繁, 请 {retry_after} 秒后重试",
                     headers={"Retry-After": str(retry_after)},
                 )
             self._hits[key].append(now)

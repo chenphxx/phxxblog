@@ -71,6 +71,10 @@ def detect_auth(block: str) -> str:
         return m.group(1).lower().replace("_", ":")
     if "get_optional_user" in block:
         return "可选登录"
+    if "require_filedrop_user" in block:
+        return "博客 JWT"
+    if "require_mobile_access" in block:
+        return "手机投递 Token"
     if "get_current_user" in block:
         return "登录"
     return "公开"

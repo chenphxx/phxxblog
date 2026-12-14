@@ -146,6 +146,64 @@ export interface MediaItem
     created_at: string
 }
 
+export type FileDropPairingStatus = 'pending' | 'paired' | 'expired' | 'revoked'
+export type FileDropStatus = 'pending' | 'consumed' | 'expired' | 'deleted'
+
+/** File Drop 收件箱文件 */
+export interface FileDropItem
+{
+    id: number
+    pairing_id?: number | null
+    media_id?: number | null
+    name: string
+    url: string
+    mime_type?: string | null
+    size: number
+    type: string
+    status: FileDropStatus
+    available: boolean
+    created_at: string
+    consumed_at?: string | null
+    expires_at: string
+}
+
+/** 电脑端新建配对后返回的二维码信息 */
+export interface FileDropPairing
+{
+    pairing_id: number
+    pairing_url: string
+    expires_at: string
+}
+
+/** 手机兑换配对凭证后获得的受限令牌 */
+export interface FileDropToken
+{
+    pairing_id: number
+    token: string
+    token_type: string
+    expires_at: string
+}
+
+/** 手机端当前有效的配对会话 */
+export interface FileDropSession
+{
+    pairing_id: number
+    status: FileDropPairingStatus
+    expires_at: string
+}
+
+/** 电脑端配对状态与待处理数量 */
+export interface FileDropPairingState
+{
+    pairing_id?: number | null
+    status?: FileDropPairingStatus | null
+    created_at?: string | null
+    expires_at?: string | null
+    paired_at?: string | null
+    can_upload: boolean
+    pending_count: number
+}
+
 export interface ArchiveGroup
 {
     year: number

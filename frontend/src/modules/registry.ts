@@ -60,6 +60,8 @@ export interface FrontModule
     frontNav?: ModuleNavItem[]
     adminNav?: ModuleNavItem[]
     frontRoutes?: RouteRecordRaw[]
+    /** 不套用站点外壳的公开独立页面, 仍受模块开关约束 */
+    standaloneRoutes?: RouteRecordRaw[]
     adminRoutes?: RouteRecordRaw[]
 }
 
@@ -180,6 +182,12 @@ export const MODULES: FrontModule[] =
         adminRoutes: [
             { path: 'media', name: 'admin-media', component: () => import('@/views/admin/MediaManageView.vue') },
         ],
+    },
+    {
+        id: 'filedrop',
+        name: 'File Drop',
+        description: '用手机扫描二维码向博客投递图片和文件',
+        standaloneRoutes: [{ path: '/drop', name: 'file-drop', component: () => import('@/views/FileDropView.vue') }],
     },
     {
         id: 'search',
@@ -361,6 +369,11 @@ export const CORE_FRONT_NAV: ModuleNavItem[] = [{ to: '/', label: '首页', grou
 /** 前台全部模块路由(已带 meta.module) */
 export const FRONT_MODULE_ROUTES: RouteRecordRaw[] = MODULES.flatMap((module) =>
     withModule(module.id, module.frontRoutes ?? []),
+)
+
+/** 公开独立页面: 不进入站点导航与页脚, 但仍带 meta.module 供开关守卫判断 */
+export const FRONT_STANDALONE_ROUTES: RouteRecordRaw[] = MODULES.flatMap((module) =>
+    withModule(module.id, module.standaloneRoutes ?? []),
 )
 
 /** 后台全部模块路由(已带 meta.module) */

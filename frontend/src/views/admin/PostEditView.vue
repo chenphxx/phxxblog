@@ -1,17 +1,24 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePostEditor } from '@/composables/usePostEditor'
+import FileDropInbox from '@/components/FileDropInbox.vue'
 import PostFormFields from '@/components/PostFormFields.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
 import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
+import { useAuthStore } from '@/stores/auth'
+import { hasPermission } from '@/utils/permission'
 
 const router = useRouter()
+const auth = useAuthStore()
 const formRef = ref<InstanceType<typeof PostFormFields> | null>(null)
 const editor = usePostEditor({
     // 后台编辑器点"取消"回到文章管理列表
     cancelFallback: () => router.push('/admin/posts'),
 })
+const canUseFileDrop = computed(() =>
+    hasPermission(auth.user, 'post:create') || hasPermission(auth.user, 'media:manage'),
+)
 
 /** 保存前先把编辑器里的正文同步进表单(理由见 PostFormFields.syncContent) */
 function save(targetStatus?: number)
@@ -19,6 +26,7 @@ function save(targetStatus?: number)
     formRef.value?.syncContent()
     return editor.save(targetStatus)
 }
+
 </script>
 
 <template>
@@ -40,6 +48,8 @@ function save(targetStatus?: number)
                     <el-button v-if="editor.isEdit" type="danger" plain @click="editor.removePost">删除</el-button>
                 </template>
             </AdminPageToolbar>
+
+            <FileDropInbox v-if="canUseFileDrop" />
 
             <div class="card edit-card">
                 <PostFormFields ref="formRef" :editor="editor" />
