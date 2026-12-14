@@ -3,6 +3,13 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Vditor from 'vditor'
 import { ElMessage } from 'element-plus'
 import { useThemeStore } from '@/stores/theme'
+import
+{
+    buildFileDropMarkdown,
+    FILE_DROP_DRAG_MIME,
+    readFileDropDrag,
+    type FileDropDragPayload,
+} from '@/utils/fileDrop'
 import { getAccessToken } from '@/utils/tokenStorage'
 
 const props = withDefaults(defineProps<{ modelValue: string; height?: number | 'auto' }>(), {
@@ -10,9 +17,14 @@ const props = withDefaults(defineProps<{ modelValue: string; height?: number | '
     // 编辑器内部不再出现滚动条, 内容少时也不会留下一块空白. 需要固定高度(内部滚动)时传数字
     height: 'auto',
 })
-const emit = defineEmits<{ (e: 'update:modelValue', value: string): void }>()
+const emit = defineEmits<
+{
+    (e: 'update:modelValue', value: string): void
+    (e: 'filedrop-insert', payload: FileDropDragPayload): void
+}>()
 
 const el = ref<HTMLDivElement>()
+const filedropDragActive = ref(false)
 let vditor: Vditor | null = null
 let ready = false
 const theme = useThemeStore()
@@ -192,16 +204,115 @@ function insertValue(value: string)
     if (ready && vditor)
     {
         vditor.insertValue(value)
-        return
+        return true
     }
     emit('update:modelValue', `${props.modelValue}${value}`)
+    return true
+}
+
+function isFileDropDrag(event: DragEvent): boolean
+{
+    return Array.from(event.dataTransfer?.types ?? []).includes(FILE_DROP_DRAG_MIME)
+}
+
+function rangeFromPoint(x: number, y: number): Range | null
+{
+    const doc = document as Document & {
+        caretRangeFromPoint?: (x: number, y: number) => Range | null
+        caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
+    }
+    if (typeof doc.caretRangeFromPoint === 'function')
+    {
+        return doc.caretRangeFromPoint(x, y)
+    }
+    if (typeof doc.caretPositionFromPoint === 'function')
+    {
+        const position = doc.caretPositionFromPoint(x, y)
+        if (!position) return null
+        const range = doc.createRange()
+        range.setStart(position.offsetNode, position.offset)
+        range.collapse(true)
+        return range
+    }
+    return null
+}
+
+function irRangeAtPoint(x: number, y: number): Range | null
+{
+    const editable = el.value?.querySelector<HTMLElement>('.vditor-ir')
+    if (!editable) return null
+    const rect = editable.getBoundingClientRect()
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null
+    const range = rangeFromPoint(x, y)
+    if (!range) return null
+    const container = range.startContainer
+    return container === editable || editable.contains(container) ? range : null
+}
+
+/**
+ * 只接管来自 File Drop 的自定义拖拽数据
+ *
+ * 普通文件、链接与 Vditor 内部拖拽不会命中此分支, 因此原有拖放和上传逻辑保持原样
+ */
+function onFileDropDragOver(event: DragEvent)
+{
+    if (!isFileDropDrag(event) || !el.value?.contains(event.target as Node)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const canPlace = Boolean(vditor && vditor.getCurrentMode() === 'ir' && irRangeAtPoint(event.clientX, event.clientY))
+    filedropDragActive.value = canPlace
+    if (event.dataTransfer) event.dataTransfer.dropEffect = canPlace ? 'copy' : 'none'
+}
+
+function onFileDropDragLeave(event: DragEvent)
+{
+    if (!isFileDropDrag(event)) return
+    filedropDragActive.value = false
+}
+
+function onFileDropDrop(event: DragEvent)
+{
+    if (!isFileDropDrag(event) || !el.value?.contains(event.target as Node)) return
+    event.preventDefault()
+    event.stopPropagation()
+    filedropDragActive.value = false
+
+    const payload = readFileDropDrag(event)
+    if (!payload) return
+    if (!ready || !vditor || vditor.getCurrentMode() !== 'ir')
+    {
+        ElMessage.warning('请切回即时渲染模式后再拖入 File Drop 文件')
+        return
+    }
+
+    const range = irRangeAtPoint(event.clientX, event.clientY)
+    if (!range)
+    {
+        ElMessage.warning('请将文件拖到正文编辑区域后再释放')
+        return
+    }
+
+    const editable = range.startContainer.parentElement?.closest<HTMLElement>('.vditor-ir')
+    editable?.focus({ preventScroll: true })
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    vditor.insertMD(buildFileDropMarkdown({ ...payload, available: true }))
+    emit('filedrop-insert', payload)
 }
 
 defineExpose({ getValue, insertValue })
 </script>
 
 <template>
-    <div ref="el" class="vditor-editor" />
+    <div
+        ref="el"
+        class="vditor-editor"
+        :class="{ 'is-filedrop-dragover': filedropDragActive }"
+        @dragover.capture="onFileDropDragOver"
+        @dragleave.capture="onFileDropDragLeave"
+        @drop.capture="onFileDropDrop"
+    />
 </template>
 
 <style scoped>
@@ -220,5 +331,11 @@ defineExpose({ getValue, insertValue })
 .vditor-editor :deep(.vditor)
 {
     flex: 1 1 auto;
+}
+
+.vditor-editor.is-filedrop-dragover :deep(.vditor-ir)
+{
+    outline: 2px solid color-mix(in srgb, var(--el-color-primary) 60%, transparent);
+    outline-offset: -2px;
 }
 </style>

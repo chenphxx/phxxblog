@@ -4,7 +4,9 @@ import { ArrowDown, ArrowUp, Iphone, Refresh } from '@element-plus/icons-vue'
 import FileDropItemCard from '@/components/FileDropItem.vue'
 import FileDropPairDialog from '@/components/FileDropPairDialog.vue'
 import { useFileDrop } from '@/composables/useFileDrop'
+import type { FileDropItem } from '@/types'
 
+const emit = defineEmits<{ (e: 'insert', item: FileDropItem): void }>()
 const fileDrop = useFileDrop()
 const { state } = fileDrop
 const expanded = ref(false)
@@ -51,7 +53,7 @@ onMounted(fileDrop.startPolling)
             <el-button v-if="state.files.length" text size="small" :aria-expanded="expanded" @click="expanded = !expanded"><el-icon><ArrowUp v-if="expanded" /><ArrowDown v-else /></el-icon>{{ expanded ? '收起' : '收件箱 ' + state.files.length }}</el-button>
             <el-button text circle size="small" :loading="state.loading" aria-label="刷新收件箱" @click="refreshInbox"><el-icon><Refresh /></el-icon></el-button>
         </div>
-        <div v-if="expanded && state.files.length" class="filedrop-inbox-body"><div class="filedrop-inbox-grid"><FileDropItemCard v-for="item in state.files" :key="item.id" :item="item" /></div></div>
+        <div v-if="expanded && state.files.length" class="filedrop-inbox-body"><div class="filedrop-inbox-grid"><FileDropItemCard v-for="item in state.files" :key="item.id" :item="item" @insert="emit('insert', $event)" /></div></div>
     </section>
     <FileDropPairDialog :model-value="state.dialogVisible" :pairing-url="state.pairingUrl" :session="state.session" :loading="state.actionLoading" @update:model-value="state.dialogVisible = $event" @regenerate="regeneratePairing" />
 </template>

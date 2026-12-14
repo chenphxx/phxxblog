@@ -1,19 +1,59 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Document, Picture } from '@element-plus/icons-vue'
+import { Document, Picture, Upload } from '@element-plus/icons-vue'
 import type { FileDropItem } from '@/types'
 import { formatDateTime } from '@/utils/datetime'
+import { writeFileDropDrag } from '@/utils/fileDrop'
 import { formatFileSize } from '@/utils/format'
 
 const props = defineProps<{ item: FileDropItem }>()
+const emit = defineEmits<{ (e: 'insert', item: FileDropItem): void }>()
+
 const isImage = computed(() => props.item.type === 'image' && props.item.mime_type !== 'image/svg+xml')
-const statusLabel = computed(() => props.item.status === 'consumed' ? '已使用' : props.item.status === 'expired' ? '已过期' : '待插入')
+const statusLabel = computed(() =>
+{
+    if (props.item.status === 'consumed') return '已使用'
+    if (props.item.status === 'expired') return '已过期'
+    return '待插入'
+})
+const canInsert = computed(() => props.item.available && props.item.status !== 'expired')
+
+function onDragStart(event: DragEvent)
+{
+    writeFileDropDrag(event, props.item)
+}
 </script>
 
 <template>
-    <article class="filedrop-item" :class="[`is-${item.status}`, { 'is-unavailable': !item.available }]">
-        <span class="filedrop-item-thumb"><img v-if="isImage && item.available" :src="item.url" alt="" loading="lazy" /><el-icon v-else><Picture v-if="item.type === 'video'" /><Document v-else /></el-icon></span>
-        <div class="filedrop-item-copy"><strong :title="item.name">{{ item.name }}</strong><span>{{ formatFileSize(item.size) }} · {{ formatDateTime(item.created_at) }}</span><span class="filedrop-item-status">{{ item.available ? statusLabel : '媒体已删除' }}</span></div>
+    <article
+        class="filedrop-item"
+        :class="[`is-${item.status}`, { 'is-unavailable': !item.available }]"
+        :draggable="item.available && item.status !== 'expired'"
+        @dragstart="onDragStart"
+    >
+        <span class="filedrop-item-thumb" :class="{ 'is-disabled': !item.available }">
+            <img v-if="isImage && item.available" :src="item.url" alt="" draggable="false" loading="lazy" />
+            <el-icon v-else><Picture v-if="item.type === 'video'" /><Document v-else /></el-icon>
+        </span>
+
+        <div class="filedrop-item-copy">
+            <strong :title="item.name">{{ item.name }}</strong>
+            <span>{{ formatFileSize(item.size) }} · {{ formatDateTime(item.created_at) }}</span>
+            <span class="filedrop-item-status">{{ item.available ? statusLabel : '媒体已删除' }}</span>
+        </div>
+
+        <div class="filedrop-item-actions">
+            <el-button
+                type="primary"
+                size="small"
+                :disabled="!canInsert"
+                :aria-label="`插入 ${item.name}`"
+                @click="emit('insert', item)"
+            >
+                <el-icon><Upload /></el-icon>
+                {{ item.status === 'consumed' ? '再次插入' : '插入' }}
+            </el-button>
+        </div>
     </article>
 </template>
 

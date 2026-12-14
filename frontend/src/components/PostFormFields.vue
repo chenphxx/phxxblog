@@ -9,8 +9,11 @@
 import { ref } from 'vue'
 import type { PostEditorState } from '@/composables/usePostEditor'
 import VditorEditor from '@/components/VditorEditor.vue'
+import type { FileDropItem } from '@/types'
+import { buildFileDropMarkdown, type FileDropDragPayload } from '@/utils/fileDrop'
 
 const props = defineProps<{ editor: PostEditorState }>()
+const emit = defineEmits<{ (e: 'filedrop-insert', payload: FileDropDragPayload): void }>()
 const editor = props.editor
 
 const contentEditor = ref<InstanceType<typeof VditorEditor> | null>(null)
@@ -30,7 +33,15 @@ function syncContent()
     }
 }
 
-defineExpose({ syncContent })
+/** 在当前 Vditor 光标处插入收件箱文件对应的 Markdown */
+function insertFileDrop(item: FileDropItem): boolean
+{
+    const markdown = buildFileDropMarkdown(item)
+    if (!markdown) return false
+    return contentEditor.value?.insertValue(markdown) ?? false
+}
+
+defineExpose({ syncContent, insertFileDrop })
 </script>
 
 <template>
@@ -115,7 +126,11 @@ defineExpose({ syncContent })
         </el-form-item>
 
         <el-form-item class="content-field" label="正文">
-            <VditorEditor ref="contentEditor" v-model="editor.form.content_md" />
+            <VditorEditor
+                ref="contentEditor"
+                v-model="editor.form.content_md"
+                @filedrop-insert="emit('filedrop-insert', $event)"
+            />
         </el-form-item>
     </el-form>
 </template>

@@ -2,15 +2,19 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePostEditor } from '@/composables/usePostEditor'
+import { useFileDrop } from '@/composables/useFileDrop'
 import FileDropInbox from '@/components/FileDropInbox.vue'
 import PostFormFields from '@/components/PostFormFields.vue'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
 import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 import { useAuthStore } from '@/stores/auth'
+import type { FileDropItem } from '@/types'
+import type { FileDropDragPayload } from '@/utils/fileDrop'
 import { hasPermission } from '@/utils/permission'
 
 const router = useRouter()
 const auth = useAuthStore()
+const fileDrop = useFileDrop()
 const formRef = ref<InstanceType<typeof PostFormFields> | null>(null)
 const editor = usePostEditor({
     // 后台编辑器点"取消"回到文章管理列表
@@ -27,6 +31,27 @@ function save(targetStatus?: number)
     return editor.save(targetStatus)
 }
 
+async function markFileDropConsumed(id: number)
+{
+    try
+    {
+        await fileDrop.consumeFile({ id })
+    } catch
+    {
+        // 内容已经插入; API 层提示同步失败, 收件箱状态会在下一次轮询时纠正
+    }
+}
+
+async function insertFileDrop(item: FileDropItem)
+{
+    if (!formRef.value?.insertFileDrop(item)) return
+    await markFileDropConsumed(item.id)
+}
+
+async function markDraggedFileConsumed(payload: FileDropDragPayload)
+{
+    await markFileDropConsumed(payload.id)
+}
 </script>
 
 <template>
@@ -49,10 +74,10 @@ function save(targetStatus?: number)
                 </template>
             </AdminPageToolbar>
 
-            <FileDropInbox v-if="canUseFileDrop" />
+            <FileDropInbox v-if="canUseFileDrop" @insert="insertFileDrop" />
 
             <div class="card edit-card">
-                <PostFormFields ref="formRef" :editor="editor" />
+                <PostFormFields ref="formRef" :editor="editor" @filedrop-insert="markDraggedFileConsumed" />
             </div>
         </template>
     </div>
