@@ -33,5 +33,6 @@ backend/data/*.xdb
 # 本地验证产物(截图等, 非源码)
 output/
 
-# todo 
+# 其他文件
 todo.md
+file-drop.md
