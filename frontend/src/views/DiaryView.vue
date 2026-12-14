@@ -49,6 +49,9 @@ const gezhiImportVisible = ref(false)
 const keywordFilter = ref('')
 const statusFilter = ref<string[]>([])
 const locationFilter = ref<string[]>([])
+/** 筛选项内部哨兵值: 首尾空格保证不会与已去除首尾空格的配置项冲突 */
+const FILTER_WITHOUT_STATUS = ' __diary_filter_without_status__ '
+const FILTER_WITHOUT_LOCATION = ' __diary_filter_without_location__ '
 const form = ref<DiaryPayload>(
 {
     content_md: '',
@@ -204,24 +207,28 @@ const filteredEntries = computed(() =>
     const keyword = keywordFilter.value.trim().toLocaleLowerCase()
     const selectedStatuses = new Set(statusFilter.value)
     const selectedLocations = new Set(locationFilter.value)
+    const includeWithoutStatus = selectedStatuses.delete(FILTER_WITHOUT_STATUS)
+    const includeWithoutLocation = selectedLocations.delete(FILTER_WITHOUT_LOCATION)
     return entries.value.filter((entry) =>
     {
         if (keyword && !entry.content_md.toLocaleLowerCase().includes(keyword)) return false
-        if
-        (
-            selectedStatuses.size
-            && !(entry.statuses ?? []).some((item) => selectedStatuses.has(item.text.trim()))
-        )
+        if (selectedStatuses.size || includeWithoutStatus)
         {
-            return false
+            const statuses = (entry.statuses ?? [])
+                .map((item) => item.text.trim())
+                .filter(Boolean)
+            const matchesStatus =
+                (includeWithoutStatus && statuses.length === 0)
+                || statuses.some((text) => selectedStatuses.has(text))
+            if (!matchesStatus) return false
         }
-        if
-        (
-            selectedLocations.size
-            && !selectedLocations.has((entry.location_address ?? '').trim())
-        )
+        if (selectedLocations.size || includeWithoutLocation)
         {
-            return false
+            const address = (entry.location_address ?? '').trim()
+            const matchesLocation =
+                (includeWithoutLocation && !address)
+                || (Boolean(address) && selectedLocations.has(address))
+            if (!matchesLocation) return false
         }
         return true
     })
@@ -863,7 +870,7 @@ onBeforeUnmount(() =>
             />
         </div>
 
-        <!-- 关键词, 状态与地点处于同一级; 状态和地点支持多选 -->
+        <!-- 关键词, 状态与地点处于同一级; 状态和地点支持多选及无数据筛选 -->
         <section v-if="entries.length" class="card diary-filter-card" aria-label="筛选日记">
             <div class="diary-filter-heading">
                 <div>
@@ -894,6 +901,12 @@ onBeforeUnmount(() =>
                     aria-label="按状态筛选"
                     popper-class="diary-select-popper is-grid"
                 >
+                    <el-option label="∅ 无状态" :value="FILTER_WITHOUT_STATUS">
+                        <span class="diary-filter-option">
+                            <span class="diary-filter-option-icon" aria-hidden="true">∅</span>
+                            <span>无状态</span>
+                        </span>
+                    </el-option>
                     <el-option
                         v-for="item in statusFilterOptions"
                         :key="item.text"
@@ -926,6 +939,12 @@ onBeforeUnmount(() =>
                     aria-label="按地点筛选"
                     popper-class="diary-select-popper is-grid"
                 >
+                    <el-option label="∅ 无地点" :value="FILTER_WITHOUT_LOCATION">
+                        <span class="diary-filter-option">
+                            <span class="diary-filter-option-icon" aria-hidden="true">∅</span>
+                            <span>无地点</span>
+                        </span>
+                    </el-option>
                     <el-option
                         v-for="item in locationFilterOptions"
                         :key="item.address"
