@@ -13,6 +13,7 @@ import type
     DiaryLocationOption,
     DiaryPayload,
     DiaryStatus,
+    DiaryWeatherOption,
     FileDropItem,
 } from '@/types'
 import MarkdownView from '@/components/MarkdownView.vue'
@@ -30,6 +31,7 @@ import ImportExportDialogs from '@/components/ImportExportDialogs.vue'
 import { useFileDrop } from '@/composables/useFileDrop'
 import { useImportExport } from '@/composables/useImportExport'
 import { useSelectPopperWheel } from '@/composables/useSelectPopperWheel'
+import { DIARY_WEATHER_OPTIONS } from '@/utils/diaryContext'
 import { formatDateTime } from '@/utils/datetime'
 import { buildFileDropMarkdown, type FileDropDragPayload } from '@/utils/fileDrop'
 
@@ -48,9 +50,11 @@ const contextTouched = ref(false)
 const gezhiImportVisible = ref(false)
 const keywordFilter = ref('')
 const statusFilter = ref<string[]>([])
+const weatherFilter = ref<string[]>([])
 const locationFilter = ref<string[]>([])
 /** 筛选项内部哨兵值: 首尾空格保证不会与已去除首尾空格的配置项冲突 */
 const FILTER_WITHOUT_STATUS = ' __diary_filter_without_status__ '
+const FILTER_WITHOUT_WEATHER = ' __diary_filter_without_weather__ '
 const FILTER_WITHOUT_LOCATION = ' __diary_filter_without_location__ '
 const form = ref<DiaryPayload>(
 {
@@ -156,6 +160,12 @@ interface DiaryFilterLocation
     emoji?: string | null
 }
 
+const weatherFilterOptions = computed<DiaryWeatherOption[]>(() =>
+{
+    const configured = editorOptions.value?.weather
+    return configured?.length ? configured : DIARY_WEATHER_OPTIONS
+})
+
 /** 状态筛选项: 优先沿用配置顺序, 再补充历史快照里仍存在但配置已删除的状态 */
 const statusFilterOptions = computed<DiaryFilterStatus[]>(() =>
 {
@@ -198,16 +208,23 @@ const locationFilterOptions = computed<DiaryFilterLocation[]>(() =>
 })
 
 const hasActiveFilters = computed(() =>
-    Boolean(keywordFilter.value.trim() || statusFilter.value.length || locationFilter.value.length),
+    Boolean(
+        keywordFilter.value.trim()
+        || statusFilter.value.length
+        || weatherFilter.value.length
+        || locationFilter.value.length,
+    ),
 )
 
-/** 关键词, 状态和地点处于同一层级; 同一维度内多选取并集, 不同维度之间取交集 */
+/** 关键词, 状态, 天气和地点处于同一层级; 同一维度内多选取并集, 不同维度之间取交集 */
 const filteredEntries = computed(() =>
 {
     const keyword = keywordFilter.value.trim().toLocaleLowerCase()
     const selectedStatuses = new Set(statusFilter.value)
+    const selectedWeathers = new Set(weatherFilter.value)
     const selectedLocations = new Set(locationFilter.value)
     const includeWithoutStatus = selectedStatuses.delete(FILTER_WITHOUT_STATUS)
+    const includeWithoutWeather = selectedWeathers.delete(FILTER_WITHOUT_WEATHER)
     const includeWithoutLocation = selectedLocations.delete(FILTER_WITHOUT_LOCATION)
     return entries.value.filter((entry) =>
     {
@@ -221,6 +238,14 @@ const filteredEntries = computed(() =>
                 (includeWithoutStatus && statuses.length === 0)
                 || statuses.some((text) => selectedStatuses.has(text))
             if (!matchesStatus) return false
+        }
+        if (selectedWeathers.size || includeWithoutWeather)
+        {
+            const weather = entry.weather ?? ''
+            const matchesWeather =
+                (includeWithoutWeather && !weather)
+                || (Boolean(weather) && selectedWeathers.has(weather))
+            if (!matchesWeather) return false
         }
         if (selectedLocations.size || includeWithoutLocation)
         {
@@ -260,6 +285,11 @@ function statusFilterLabel(item: DiaryFilterStatus): string
     return item.emoji ? `${item.emoji} ${item.text}` : item.text
 }
 
+function weatherFilterLabel(item: DiaryWeatherOption): string
+{
+    return `${item.emoji} ${item.label}`
+}
+
 function locationFilterLabel(item: DiaryFilterLocation): string
 {
     return item.emoji ? `${item.emoji} ${item.address}` : item.address
@@ -269,6 +299,7 @@ function clearFilters()
 {
     keywordFilter.value = ''
     statusFilter.value = []
+    weatherFilter.value = []
     locationFilter.value = []
 }
 
@@ -870,7 +901,7 @@ onBeforeUnmount(() =>
             />
         </div>
 
-        <!-- 关键词, 状态与地点处于同一级; 状态和地点支持多选及无数据筛选 -->
+        <!-- 关键词, 状态, 天气与地点处于同一级; 状态, 天气和地点支持多选及无数据筛选 -->
         <section v-if="entries.length" class="card diary-filter-card" aria-label="筛选日记">
             <div class="diary-filter-heading">
                 <div>
@@ -924,6 +955,38 @@ onBeforeUnmount(() =>
                                 {{ item.emoji || '•' }}
                             </span>
                             <span>{{ item.text }}</span>
+                        </span>
+                    </el-option>
+                </el-select>
+                <el-select
+                    v-model="weatherFilter"
+                    multiple
+                    collapse-tags
+                    collapse-tags-tooltip
+                    :max-collapse-tags="2"
+                    clearable
+                    filterable
+                    placeholder="全部天气"
+                    aria-label="按天气筛选"
+                    popper-class="diary-select-popper is-grid"
+                >
+                    <el-option label="∅ 无天气" :value="FILTER_WITHOUT_WEATHER">
+                        <span class="diary-filter-option">
+                            <span class="diary-filter-option-icon" aria-hidden="true">∅</span>
+                            <span>无天气</span>
+                        </span>
+                    </el-option>
+                    <el-option
+                        v-for="item in weatherFilterOptions"
+                        :key="item.value"
+                        :label="weatherFilterLabel(item)"
+                        :value="item.value"
+                    >
+                        <span class="diary-filter-option">
+                            <span class="diary-filter-option-icon" aria-hidden="true">
+                                {{ item.emoji }}
+                            </span>
+                            <span>{{ item.label }}</span>
                         </span>
                     </el-option>
                 </el-select>
@@ -1260,7 +1323,7 @@ onBeforeUnmount(() =>
 .diary-filter-controls
 {
     display: grid;
-    grid-template-columns: minmax(240px, 1.5fr) repeat(2, minmax(150px, 1fr)) auto;
+    grid-template-columns: minmax(200px, 1.4fr) repeat(3, minmax(125px, 1fr)) auto;
     gap: 10px;
     align-items: center;
 }
