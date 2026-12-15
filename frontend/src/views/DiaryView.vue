@@ -351,17 +351,19 @@ function periodStart(kind: DiaryEntryKind, value: string): string
     return formatLocalDate(current)
 }
 
-/** 获取 ISO 周序号 */
-function isoWeekNumber(value: string): number
+/** 获取 ISO 周年与周序号 */
+function isoWeekInfo(value: string): { year: number; week: number }
 {
     const date = new Date(`${value}T00:00:00`)
     const target = new Date(date.valueOf())
     const day = (date.getDay() + 6) % 7
     target.setDate(target.getDate() - day + 3)
-    const firstThursday = new Date(target.getFullYear(), 0, 4)
+    const year = target.getFullYear()
+    const firstThursday = new Date(year, 0, 4)
     const firstDay = (firstThursday.getDay() + 6) % 7
     firstThursday.setDate(firstThursday.getDate() - firstDay + 3)
-    return 1 + Math.round((target.valueOf() - firstThursday.valueOf()) / (7 * 24 * 3600 * 1000))
+    const week = 1 + Math.round((target.valueOf() - firstThursday.valueOf()) / (7 * 24 * 3600 * 1000))
+    return { year, week }
 }
 
 function entryKindLabel(kind: DiaryEntryKind): string
@@ -372,7 +374,7 @@ function entryKindLabel(kind: DiaryEntryKind): string
 /** 卡片左侧主日期 */
 function entryPrimary(entry: DiaryEntry): string
 {
-    if (entry.entry_kind === 'week') return `W${isoWeekNumber(entry.entry_date)}`
+    if (entry.entry_kind === 'week') return `W${isoWeekInfo(entry.entry_date).week}`
     if (entry.entry_kind === 'month') return `${Number(entry.entry_date.slice(5, 7))}月`
     if (entry.entry_kind === 'year') return entry.entry_date.slice(0, 4)
     return String(Number(entry.entry_date.slice(8, 10)))
@@ -390,11 +392,14 @@ function entryMeta(entry: DiaryEntry): string
 {
     if (entry.entry_kind === 'week')
     {
-        return `${entry.entry_date.slice(0, 4)} 年 · 第 ${isoWeekNumber(entry.entry_date)} 周`
+        const { year, week } = isoWeekInfo(entry.entry_date)
+        return `${year} 年 · 第 ${week} 周`
     }
     if (entry.entry_kind === 'month') return `${entry.entry_date.slice(0, 4)} 年`
     if (entry.entry_kind === 'year') return '年度回顾'
-    return createdTime(entry.created_at) ? `${createdTime(entry.created_at)} 记录` : '随笔'
+    const { year, week } = isoWeekInfo(entry.entry_date)
+    const time = createdTime(entry.created_at)
+    return time ? `${year} 年第 ${week} 周 · ${time} 记录` : `${year} 年第 ${week} 周`
 }
 
 /** 放大预览中的完整周期文案 */
@@ -402,7 +407,8 @@ function entryPeriodText(entry: DiaryEntry): string
 {
     if (entry.entry_kind === 'week')
     {
-        return `${entry.entry_date.slice(0, 4)} 年第 ${isoWeekNumber(entry.entry_date)} 周`
+        const { year, week } = isoWeekInfo(entry.entry_date)
+        return `${year} 年第 ${week} 周`
     }
     if (entry.entry_kind === 'month')
     {
