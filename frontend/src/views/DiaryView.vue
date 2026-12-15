@@ -1383,14 +1383,6 @@ onBeforeUnmount(() =>
     gap: var(--space-5);
     max-height: calc(100vh - var(--space-12));
     overflow-y: auto;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-}
-.diary-nav::-webkit-scrollbar
-{
-    display: none;
-    width: 0;
-    height: 0;
 }
 .nav-year
 {

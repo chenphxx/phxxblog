@@ -42,3 +42,28 @@
  * 必须放在所有主题之后: 它把 Element Plus 的 --el-color-primary 指向主题令牌,
  * 并提供 shadcn 风格的后台外壳, 页面, 表格, 表单与响应式规范 */
 @import './admin.css';
+
+/* ============================================================
+ * 全站隐藏滚动条
+ * ------------------------------------------------------------
+ * 仅隐藏视觉滚动条, 不改变各容器原有的 overflow 滚动行为
+ * Element Plus 的 el-scrollbar 使用自定义 bar, 需要一并隐藏
+ * ============================================================ */
+*
+{
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+}
+*::-webkit-scrollbar,
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-corner
+{
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+}
+.el-scrollbar__bar
+{
+    display: none !important;
+}
