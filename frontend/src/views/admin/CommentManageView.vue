@@ -5,11 +5,12 @@ import { commentApi } from '@/api'
 import type { CommentItem } from '@/types'
 import ListPager from '@/components/ListPager.vue'
 import { usePagedList } from '@/composables/usePagedList'
+import { useTableSelection, type TableSelectionHandle } from '@/composables/useTableSelection'
 import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
 import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 
 const statusFilter = ref<number | undefined>(undefined)
-const selected = ref<CommentItem[]>([])
+const tableRef = ref<TableSelectionHandle | null>(null)
 /** 列表分页与取数; 换筛选条件时调 reset() 回到第 1 页 */
 const
 {
@@ -19,10 +20,24 @@ const
     pageSize,
     loading,
     load,
+    fetchAll,
     reset,
 } = usePagedList<CommentItem>({
     fetch: (page, pageSize) => commentApi.adminList({ page, page_size: pageSize, status: statusFilter.value }),
 })
+
+const
+{
+    selectedIdList,
+    selectedCount,
+    allSelected,
+    selectingAll,
+    toggleAll,
+    clearSelection,
+    removeSelected,
+    onRowSelect,
+    onSelectAll,
+} = useTableSelection({ items: comments, total, fetchAll, tableRef })
 
 const STATUS_TEXT: Record<number, string> = { 1: '正常', 0: '隐藏', 2: '回收站' }
 /**
@@ -38,6 +53,7 @@ async function setStatus(comment: CommentItem, status: number)
 {
     await commentApi.updateStatus(comment.id, status)
     ElMessage.success('状态已更新')
+    removeSelected(comment.id)
     load()
 }
 
@@ -49,60 +65,57 @@ async function remove(comment: CommentItem)
     })
     await commentApi.remove(comment.id)
     ElMessage.success('删除成功')
+    removeSelected(comment.id)
     load()
-}
-
-function onSelectionChange(rows: CommentItem[])
-{
-    selected.value = rows
 }
 
 function setStatusFilter(value: number | undefined)
 {
     statusFilter.value = value
+    clearSelection()
     reset()
 }
 
 async function batchSetStatus(status: number, label: string)
 {
-    if (!selected.value.length) return
-    await ElMessageBox.confirm(`将选中的 ${selected.value.length} 条评论${label}吗?`, '确认', {
+    if (!selectedCount.value) return
+    await ElMessageBox.confirm(`将选中的 ${selectedCount.value} 条评论${label}吗?`, '确认', {
         type: 'warning',
     })
-    for (const comment of selected.value)
+    for (const id of selectedIdList.value)
     {
         try
         {
-            await commentApi.updateStatus(comment.id, status)
+            await commentApi.updateStatus(id, status)
         } catch
         {
             // 忽略单条失败, 继续处理其余评论
         }
     }
     ElMessage.success(`批量${label}完成`)
-    selected.value = []
+    clearSelection()
     load()
 }
 
 async function batchRemove()
 {
-    if (!selected.value.length) return
-    await ElMessageBox.confirm(`删除选中的 ${selected.value.length} 条评论及其回复? 该操作不可恢复!`, '危险操作', {
+    if (!selectedCount.value) return
+    await ElMessageBox.confirm(`删除选中的 ${selectedCount.value} 条评论及其回复? 该操作不可恢复!`, '危险操作', {
         type: 'error',
         confirmButtonText: '删除',
     })
-    for (const comment of selected.value)
+    for (const id of selectedIdList.value)
     {
         try
         {
-            await commentApi.remove(comment.id)
+            await commentApi.remove(id)
         } catch
         {
             // 忽略单条失败, 继续处理其余评论
         }
     }
     ElMessage.success('批量删除完成')
-    selected.value = []
+    clearSelection()
     load()
 }
 </script>
@@ -138,17 +151,34 @@ async function batchRemove()
                     >回收站</el-button
                 >
             </template>
+            <template #actions>
+                <el-button
+                    :loading="selectingAll"
+                    :disabled="!total || loading"
+                    :title="allSelected ? '取消选择全部记录' : `选择当前筛选条件下的全部 ${total} 条评论`"
+                    @click="toggleAll"
+                >
+                    {{ allSelected ? '取消全选' : '全选所有' }}
+                </el-button>
+            </template>
         </AdminPageToolbar>
 
         <div class="card">
-            <div v-if="selected.length" class="batch-bar">
-                <span class="muted">已选 {{ selected.length }} 条</span>
+            <div v-if="selectedCount" class="batch-bar">
+                <span class="muted">已选 {{ selectedCount }} 条</span>
                 <el-button size="small" type="success" @click="batchSetStatus(1, '显示')">显示</el-button>
                 <el-button size="small" type="warning" @click="batchSetStatus(0, '隐藏')">隐藏</el-button>
                 <el-button size="small" type="info" @click="batchSetStatus(2, '移入回收站')">移入回收站</el-button>
                 <el-button size="small" type="danger" @click="batchRemove">删除</el-button>
             </div>
-            <el-table v-loading="loading" :data="comments" @selection-change="onSelectionChange">
+            <el-table
+                ref="tableRef"
+                v-loading="loading"
+                :data="comments"
+                row-key="id"
+                @select="onRowSelect"
+                @select-all="onSelectAll"
+            >
                 <el-table-column type="selection" width="45" />
                 <el-table-column prop="id" label="ID" width="70" />
                 <el-table-column label="评论人" width="120">

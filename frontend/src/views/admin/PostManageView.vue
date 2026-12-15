@@ -12,12 +12,14 @@ import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
 import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 import { useImportExport } from '@/composables/useImportExport'
 import { usePagedList } from '@/composables/usePagedList'
+import { useTableSelection, type TableSelectionHandle } from '@/composables/useTableSelection'
 import { POST_STATUS_ORDERED, POST_STATUS_TEXT, POST_STATUS_TYPE } from '@/utils/postStatus'
 
 const router = useRouter()
 const statusFilter = ref<number | undefined>(undefined)
 const keyword = ref('')
-const selected = ref<PostItem[]>([])
+const appliedKeyword = ref('')
+const tableRef = ref<TableSelectionHandle | null>(null)
 /** 列表分页与取数; 筛选条件在 fetch 闭包里读当前值, 换条件时调 reset() 回到第 1 页 */
 const
 {
@@ -27,6 +29,7 @@ const
     pageSize,
     loading,
     load,
+    fetchAll,
     reset,
 } = usePagedList<PostItem>({
     fetch: (page, pageSize) =>
@@ -34,25 +37,37 @@ const
             page,
             page_size: pageSize,
             status: statusFilter.value,
-            keyword: keyword.value || undefined,
+            keyword: appliedKeyword.value || undefined,
         }),
 })
+
+const
+{
+    selectedIdList,
+    selectedCount,
+    allSelected,
+    selectingAll,
+    toggleAll,
+    clearSelection,
+    removeSelected,
+    onRowSelect,
+    onSelectAll,
+} = useTableSelection({ items: posts, total, fetchAll, tableRef })
 
 const io = useImportExport({
     filePrefix: 'phxxblog-posts',
     entity: '文章',
     unit: '篇',
-    canExport: () => selected.value.length > 0,
-    exportMessage: () => `已导出 ${selected.value.length} 篇文章`,
-    exportFile: (fmt) =>
-        postApi.exportPosts
-        (
-            selected.value.map((post) => post.id),
-            fmt,
-        ),
+    canExport: () => selectedCount.value > 0,
+    exportMessage: () => `已导出 ${selectedCount.value} 篇文章`,
+    exportFile: (fmt) => postApi.exportPosts(selectedIdList.value, fmt),
     checkImports: (files) => postApi.checkImportPosts(files),
     submitImports: (files, onDuplicate) => postApi.importPosts(files, onDuplicate),
-    onImported: () => reset(),
+    onImported: () =>
+    {
+        clearSelection()
+        return reset()
+    },
 })
 
 async function changeStatus(post: PostItem, status: number, message: string)
@@ -60,6 +75,7 @@ async function changeStatus(post: PostItem, status: number, message: string)
     await ElMessageBox.confirm(`确定${message}《${post.title}》吗?`, '确认', { type: 'warning' })
     await postApi.changeStatus(post.id, status)
     ElMessage.success('操作成功')
+    removeSelected(post.id)
     load()
 }
 
@@ -68,6 +84,7 @@ async function trash(post: PostItem)
     await ElMessageBox.confirm(`确定删除《${post.title}》吗? 将移入回收站。`, '确认', { type: 'warning' })
     await postApi.trash(post.id)
     ElMessage.success('已移入回收站')
+    removeSelected(post.id)
     load()
 }
 
@@ -75,6 +92,7 @@ async function restore(post: PostItem)
 {
     await postApi.restore(post.id)
     ElMessage.success('已恢复')
+    removeSelected(post.id)
     load()
 }
 
@@ -89,17 +107,21 @@ async function forceDelete(post: PostItem)
     })
     await postApi.forceDelete(post.id)
     ElMessage.success('已彻底删除')
+    removeSelected(post.id)
     load()
 }
 
-function onSelectionChange(rows: PostItem[])
+function search()
 {
-    selected.value = rows
+    appliedKeyword.value = keyword.value.trim()
+    clearSelection()
+    reset()
 }
 
 function setStatusFilter(value: number | undefined)
 {
     statusFilter.value = value
+    clearSelection()
     reset()
 }
 
@@ -108,75 +130,74 @@ async function togglePrivate(post: PostItem)
     const target = post.status === 2 ? 3 : 2
     await postApi.changeStatus(post.id, target)
     ElMessage.success(target === 3 ? '已设为私密(仅管理员可见)' : '已设为公开可见')
+    removeSelected(post.id)
     load()
 }
 
 async function batchSetPrivate()
 {
-    if (!selected.value.length) return
-    await ElMessageBox.confirm(`将选中的 ${selected.value.length} 篇文章设为私密(仅管理员可见)吗?`, '确认', {
+    if (!selectedCount.value) return
+    await ElMessageBox.confirm(`将选中的 ${selectedCount.value} 篇文章设为私密(仅管理员可见)吗?`, '确认', {
         type: 'warning',
     })
-    for (const post of selected.value)
+    for (const id of selectedIdList.value)
     {
         try
         {
-            await postApi.changeStatus(post.id, 3)
+            await postApi.changeStatus(id, 3)
         } catch
         {
             // 单篇失败继续处理其余文章
         }
     }
     ElMessage.success('批量设为私密完成')
-    selected.value = []
+    clearSelection()
     load()
 }
 
 async function batchTrash()
 {
-    if (!selected.value.length) return
-    await ElMessageBox.confirm(`将选中的 ${selected.value.length} 篇文章移入回收站吗?`, '确认', { type: 'warning' })
-    for (const post of selected.value)
+    if (!selectedCount.value) return
+    await ElMessageBox.confirm(`将选中的 ${selectedCount.value} 篇文章移入回收站吗?`, '确认', { type: 'warning' })
+    for (const id of selectedIdList.value)
     {
         try
         {
-            await postApi.trash(post.id)
+            await postApi.trash(id)
         } catch
         {
             // 忽略单篇失败
         }
     }
     ElMessage.success('批量移入回收站完成')
-    selected.value = []
+    clearSelection()
     load()
 }
 
 async function batchForceDelete()
 {
-    if (!selected.value.length) return
-    const hasComments = selected.value.some((post) => (post.comment_count ?? 0) > 0)
-    const commentHint = hasComments ? ' 其中带评论的文章, 评论会一并删除。' : ''
+    if (!selectedCount.value) return
     await ElMessageBox.confirm
     (
-        `彻底删除选中的 ${selected.value.length} 篇文章? 该操作不可恢复!${commentHint}`,
+        `彻底删除选中的 ${selectedCount.value} 篇文章? 该操作不可恢复! 文章对应的评论(如有)会一并删除。`,
         '危险操作',
         {
             type: 'error',
             confirmButtonText: '彻底删除',
         },
     )
-    for (const post of selected.value)
+    for (const id of selectedIdList.value)
     {
         try
         {
-            await postApi.forceDelete(post.id)
+            await postApi.forceDelete(id)
         } catch
         {
             // 忽略单篇失败
         }
     }
     ElMessage.success('批量彻底删除完成')
-    selected.value = []
+    clearSelection()
     load()
 }
 </script>
@@ -203,22 +224,37 @@ async function batchForceDelete()
                 >
             </template>
             <template #actions>
-                <el-input v-model="keyword" placeholder="搜索标题" clearable @keyup.enter="reset()" @clear="reset()" />
-                <el-button @click="reset()">搜索</el-button>
+                <el-input v-model="keyword" placeholder="搜索标题" clearable @keyup.enter="search" @clear="search" />
+                <el-button @click="search">搜索</el-button>
+                <el-button
+                    :loading="selectingAll"
+                    :disabled="!total || loading"
+                    :title="allSelected ? '取消选择全部记录' : `选择当前筛选条件下的全部 ${total} 篇文章`"
+                    @click="toggleAll"
+                >
+                    {{ allSelected ? '取消全选' : '全选所有' }}
+                </el-button>
                 <el-button @click="io.importDialog = true">导入文章</el-button>
                 <el-button type="primary" @click="router.push('/admin/posts/new')">新建文章</el-button>
             </template>
         </AdminPageToolbar>
 
         <div class="card">
-            <div v-if="selected.length" class="batch-bar">
-                <span class="muted">已选 {{ selected.length }} 篇</span>
+            <div v-if="selectedCount" class="batch-bar">
+                <span class="muted">已选 {{ selectedCount }} 篇</span>
                 <el-button size="small" type="warning" @click="batchSetPrivate">设为私密</el-button>
                 <el-button size="small" type="info" @click="batchTrash">移入回收站</el-button>
                 <el-button size="small" @click="io.openExportDialog">导出选中</el-button>
                 <el-button size="small" type="danger" @click="batchForceDelete">彻底删除</el-button>
             </div>
-            <el-table v-loading="loading" :data="posts" @selection-change="onSelectionChange">
+            <el-table
+                ref="tableRef"
+                v-loading="loading"
+                :data="posts"
+                row-key="id"
+                @select="onRowSelect"
+                @select-all="onSelectAll"
+            >
                 <el-table-column type="selection" width="45" />
                 <el-table-column prop="id" label="ID" width="70" />
                 <el-table-column prop="title" label="标题" min-width="200" show-overflow-tooltip>

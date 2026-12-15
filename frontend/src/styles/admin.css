@@ -586,7 +586,7 @@ html:root .el-button--info:not(.is-plain):not(.is-text):not(.is-link)
 
 .admin-main .card:has(> .el-table) > .batch-bar
 {
-    margin: 12px 12px 0;
+    margin: 12px;
 }
 
 .admin-main .card:has(> .el-table) > .pager-row

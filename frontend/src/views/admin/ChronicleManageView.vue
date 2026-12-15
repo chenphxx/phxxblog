@@ -10,6 +10,7 @@ import AdminPageHeader from '@/components/admin/AdminPageHeader.vue'
 import AdminPageToolbar from '@/components/admin/AdminPageToolbar.vue'
 import { useImportExport } from '@/composables/useImportExport'
 import { usePagedList } from '@/composables/usePagedList'
+import { useTableSelection, type TableSelectionHandle } from '@/composables/useTableSelection'
 import type { ChronicleItem } from '@/types'
 import { formatDateTime } from '@/utils/datetime'
 import { POST_STATUS_ORDERED, POST_STATUS_TEXT, POST_STATUS_TYPE } from '@/utils/postStatus'
@@ -17,9 +18,10 @@ import { POST_STATUS_ORDERED, POST_STATUS_TEXT, POST_STATUS_TYPE } from '@/utils
 const router = useRouter()
 const statusFilter = ref<number | undefined>(undefined)
 const keyword = ref('')
-const selected = ref<ChronicleItem[]>([])
+const appliedKeyword = ref('')
+const tableRef = ref<TableSelectionHandle | null>(null)
 
-const { items, total, page, pageSize, loading, load, reset } = usePagedList<ChronicleItem>
+const { items, total, page, pageSize, loading, load, fetchAll, reset } = usePagedList<ChronicleItem>
 (
     {
         fetch: (currentPage, currentPageSize) =>
@@ -29,11 +31,24 @@ const { items, total, page, pageSize, loading, load, reset } = usePagedList<Chro
                     page: currentPage,
                     page_size: currentPageSize,
                     status: statusFilter.value,
-                    keyword: keyword.value.trim() || undefined,
+                    keyword: appliedKeyword.value || undefined,
                 }
             ),
     }
 )
+
+const
+{
+    selectedIdList,
+    selectedCount,
+    allSelected,
+    selectingAll,
+    toggleAll,
+    clearSelection,
+    removeSelected,
+    onRowSelect,
+    onSelectAll,
+} = useTableSelection({ items, total, fetchAll, tableRef })
 
 const io = useImportExport
 (
@@ -41,17 +56,16 @@ const io = useImportExport
         filePrefix: 'phxxblog-chronicles',
         entity: '纪事',
         unit: '则',
-        canExport: () => selected.value.length > 0,
-        exportMessage: () => `已导出 ${selected.value.length} 则纪事`,
-        exportFile: (fmt) =>
-            chronicleApi.exportChronicles
-            (
-                selected.value.map((item) => item.id),
-                fmt,
-            ),
+        canExport: () => selectedCount.value > 0,
+        exportMessage: () => `已导出 ${selectedCount.value} 则纪事`,
+        exportFile: (fmt) => chronicleApi.exportChronicles(selectedIdList.value, fmt),
         checkImports: (files) => chronicleApi.checkImportChronicles(files),
         submitImports: (files, onDuplicate) => chronicleApi.importChronicles(files, onDuplicate),
-        onImported: () => reset(),
+        onImported: () =>
+        {
+            clearSelection()
+            return reset()
+        },
     }
 )
 
@@ -60,6 +74,7 @@ async function changeStatus(item: ChronicleItem, status: number, message: string
     await ElMessageBox.confirm(`确定${message}《${item.title}》吗?`, '确认', { type: 'warning' })
     await chronicleApi.changeStatus(item.id, status)
     ElMessage.success('操作成功')
+    removeSelected(item.id)
     load()
 }
 
@@ -68,6 +83,7 @@ async function trash(item: ChronicleItem)
     await ElMessageBox.confirm(`确定删除《${item.title}》吗? 将移入回收站。`, '确认', { type: 'warning' })
     await chronicleApi.remove(item.id)
     ElMessage.success('已移入回收站')
+    removeSelected(item.id)
     load()
 }
 
@@ -75,6 +91,7 @@ async function restore(item: ChronicleItem)
 {
     await chronicleApi.restore(item.id)
     ElMessage.success('已恢复')
+    removeSelected(item.id)
     load()
 }
 
@@ -90,17 +107,21 @@ async function forceDelete(item: ChronicleItem)
     )
     await chronicleApi.forceDelete(item.id)
     ElMessage.success('已彻底删除')
+    removeSelected(item.id)
     load()
 }
 
-function onSelectionChange(rows: ChronicleItem[])
+function search()
 {
-    selected.value = rows
+    appliedKeyword.value = keyword.value.trim()
+    clearSelection()
+    reset()
 }
 
 function setStatusFilter(value: number | undefined)
 {
     statusFilter.value = value
+    clearSelection()
     reset()
 }
 
@@ -109,19 +130,20 @@ async function togglePrivate(item: ChronicleItem)
     const target = item.status === 2 ? 3 : 2
     await chronicleApi.changeStatus(item.id, target)
     ElMessage.success(target === 3 ? '已设为私密(仅管理员可见)' : '已设为公开可见')
+    removeSelected(item.id)
     load()
 }
 
 async function batchSetPrivate()
 {
-    if (!selected.value.length) return
+    if (!selectedCount.value) return
     await ElMessageBox.confirm
-    (`将选中的 ${selected.value.length} 则纪事设为私密(仅管理员可见)吗?`, '确认',{type: 'warning',})
-    for (const item of selected.value)
+    (`将选中的 ${selectedCount.value} 则纪事设为私密(仅管理员可见)吗?`, '确认',{type: 'warning',})
+    for (const id of selectedIdList.value)
     {
         try
         {
-            await chronicleApi.changeStatus(item.id, 3)
+            await chronicleApi.changeStatus(id, 3)
         }
         catch
         {
@@ -129,19 +151,19 @@ async function batchSetPrivate()
         }
     }
     ElMessage.success('批量设为私密完成')
-    selected.value = []
+    clearSelection()
     load()
 }
 
 async function batchTrash()
 {
-    if (!selected.value.length) return
-    await ElMessageBox.confirm(`将选中的 ${selected.value.length} 则纪事移入回收站吗?`, '确认', { type: 'warning' })
-    for (const item of selected.value)
+    if (!selectedCount.value) return
+    await ElMessageBox.confirm(`将选中的 ${selectedCount.value} 则纪事移入回收站吗?`, '确认', { type: 'warning' })
+    for (const id of selectedIdList.value)
     {
         try
         {
-            await chronicleApi.remove(item.id)
+            await chronicleApi.remove(id)
         }
         catch
         {
@@ -149,26 +171,26 @@ async function batchTrash()
         }
     }
     ElMessage.success('批量移入回收站完成')
-    selected.value = []
+    clearSelection()
     load()
 }
 
 async function batchForceDelete()
 {
-    if (!selected.value.length) return
+    if (!selectedCount.value) return
     await ElMessageBox.confirm
     (
-        `彻底删除选中的 ${selected.value.length} 则纪事? 该操作不可恢复!`, '危险操作',
+        `彻底删除选中的 ${selectedCount.value} 则纪事? 该操作不可恢复!`, '危险操作',
         {
             type: 'error',
             confirmButtonText: '彻底删除',
         }
     )
-    for (const item of selected.value)
+    for (const id of selectedIdList.value)
     {
         try
         {
-            await chronicleApi.forceDelete(item.id)
+            await chronicleApi.forceDelete(id)
         }
         catch
         {
@@ -176,7 +198,7 @@ async function batchForceDelete()
         }
     }
     ElMessage.success('批量彻底删除完成')
-    selected.value = []
+    clearSelection()
     load()
 }
 </script>
@@ -203,22 +225,37 @@ async function batchForceDelete()
                 >
             </template>
             <template #actions>
-                <el-input v-model="keyword" placeholder="搜索标题" clearable @keyup.enter="reset()" @clear="reset()" />
-                <el-button @click="reset()">搜索</el-button>
+                <el-input v-model="keyword" placeholder="搜索标题" clearable @keyup.enter="search" @clear="search" />
+                <el-button @click="search">搜索</el-button>
+                <el-button
+                    :loading="selectingAll"
+                    :disabled="!total || loading"
+                    :title="allSelected ? '取消选择全部记录' : `选择当前筛选条件下的全部 ${total} 则纪事`"
+                    @click="toggleAll"
+                >
+                    {{ allSelected ? '取消全选' : '全选所有' }}
+                </el-button>
                 <el-button @click="io.importDialog = true">导入纪事</el-button>
                 <el-button type="primary" @click="router.push('/admin/chronicles/new')">新建纪事</el-button>
             </template>
         </AdminPageToolbar>
 
         <div class="card">
-            <div v-if="selected.length" class="batch-bar">
-                <span class="muted">已选 {{ selected.length }} 则</span>
+            <div v-if="selectedCount" class="batch-bar">
+                <span class="muted">已选 {{ selectedCount }} 则</span>
                 <el-button size="small" type="warning" @click="batchSetPrivate">设为私密</el-button>
                 <el-button size="small" type="info" @click="batchTrash">移入回收站</el-button>
                 <el-button size="small" @click="io.openExportDialog">导出选中</el-button>
                 <el-button size="small" type="danger" @click="batchForceDelete">彻底删除</el-button>
             </div>
-            <el-table v-loading="loading" :data="items" @selection-change="onSelectionChange">
+            <el-table
+                ref="tableRef"
+                v-loading="loading"
+                :data="items"
+                row-key="id"
+                @select="onRowSelect"
+                @select-all="onSelectAll"
+            >
                 <el-table-column type="selection" width="45" />
                 <el-table-column prop="id" label="ID" width="70" />
                 <el-table-column label="封面" width="112">

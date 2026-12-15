@@ -15,6 +15,8 @@
 import { isRef, onMounted, ref, watch, type Ref } from 'vue'
 import type { Page } from '@/types'
 
+const ALL_PAGES_SIZE = 100
+
 export interface PagedList<T>
 {
     items: Ref<T[]>
@@ -24,6 +26,8 @@ export interface PagedList<T>
     loading: Ref<boolean>
     /** 按当前页码与筛选条件加载一页 */
     load: () => Promise<void>
+    /** 按当前筛选条件加载全部记录(用于跨页全选) */
+    fetchAll: () => Promise<T[]>
     /** 回到第 1 页重新加载(筛选条件变化时用) */
     reset: () => Promise<void>
 }
@@ -76,6 +80,21 @@ export function usePagedList<T>(options: PagedListOptions<T>): PagedList<T>
         page.value = 1
     }
 
+    async function fetchAll(): Promise<T[]>
+    {
+        const first = await options.fetch(1, ALL_PAGES_SIZE)
+        const pageCount = Math.ceil(first.total / ALL_PAGES_SIZE)
+        if (pageCount <= 1) return first.items
+        const remaining = await Promise.all(
+            Array.from
+            (
+                { length: pageCount - 1 },
+                (_, index) => options.fetch(index + 2, ALL_PAGES_SIZE),
+            ),
+        )
+        return [first, ...remaining].flatMap((data) => data.items)
+    }
+
     watch(page, () =>
     {
         void load()
@@ -89,5 +108,5 @@ export function usePagedList<T>(options: PagedListOptions<T>): PagedList<T>
         })
     }
 
-    return { items, total, page, pageSize, loading, load, reset }
+    return { items, total, page, pageSize, loading, load, fetchAll, reset }
 }
