@@ -7,6 +7,7 @@ import { ADMIN_NAV_ITEMS } from '@/modules/registry'
 import { useAuthStore } from '@/stores/auth'
 import { useModulesStore } from '@/stores/modules'
 import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
+import { useBodyScrollLock } from '@/composables/useBodyScrollLock'
 
 const auth = useAuthStore()
 const modules = useModulesStore()
@@ -15,6 +16,8 @@ const route = useRoute()
 const siteIcon = ref('')
 const siteName = ref('博客管理')
 const navOpen = ref(false)
+
+useBodyScrollLock(navOpen)
 
 const activeMenu = computed(() =>
 {
@@ -132,6 +135,13 @@ function closeNavOnEscape(event: KeyboardEvent)
     if (event.key === 'Escape') navOpen.value = false
 }
 
+/** 窗口进入桌面布局后关闭抽屉, 避免展开状态残留并继续锁定页面滚动 */
+let mobileNavQuery: MediaQueryList | undefined
+function closeNavOnDesktop(event: MediaQueryListEvent)
+{
+    if (!event.matches) navOpen.value = false
+}
+
 watch(
     () => route.fullPath,
     () =>
@@ -164,11 +174,14 @@ onMounted(() =>
             {}),
     )
     window.addEventListener('keydown', closeNavOnEscape)
+    mobileNavQuery = window.matchMedia('(max-width: 1024px)')
+    mobileNavQuery.addEventListener('change', closeNavOnDesktop)
 })
 
 onBeforeUnmount(() =>
 {
     window.removeEventListener('keydown', closeNavOnEscape)
+    mobileNavQuery?.removeEventListener('change', closeNavOnDesktop)
 })
 </script>
 

@@ -8,6 +8,9 @@ interface PopperWheelGuard
 
 const popperWheelGuards = new Map<string, PopperWheelGuard>()
 
+/** 项目使用的可交互 Element Plus 浮层, 都可能在下拉列表滚到边界后带动页面背景 */
+const DEFAULT_POPPER_SELECTOR = '.el-select__popper, .el-picker__popper, .el-dropdown__popper'
+
 /** 查找下拉弹层内真正可滚动的容器 */
 function findScrollArea(target: Element, popper: Element): HTMLElement | null
 {
@@ -49,13 +52,13 @@ function createWheelListener(selector: string): (event: WheelEvent) => void
 }
 
 /**
- * @brief 阻止指定下拉弹层内的滚轮事件穿透到页面背景
+ * @brief 阻止交互式浮层内的滚轮事件穿透到页面背景
  *
  * 同一选择器在多个组件中复用时只注册一个窗口监听器, 避免重复滚动
  *
- * @param selector 下拉弹层选择器
+ * @param selector 浮层选择器, 默认覆盖项目使用的选择器, 日期与下拉菜单
  */
-export function useSelectPopperWheel(selector = '.diary-select-popper')
+export function useSelectPopperWheel(selector = DEFAULT_POPPER_SELECTOR)
 {
     onMounted(() =>
     {

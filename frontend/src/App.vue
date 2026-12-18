@@ -7,6 +7,9 @@
  * 必须在组件上下文中调用, 这是官方的等价写法
  */
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import { useSelectPopperWheel } from '@/composables/useSelectPopperWheel'
+
+useSelectPopperWheel()
 </script>
 
 <template>

@@ -6,6 +6,7 @@ import Kanbanniang from '@/components/Kanbanniang.vue'
 import KanbanniangSwitcher from '@/components/KanbanniangSwitcher.vue'
 import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
 import { settingsApi, trackingApi } from '@/api'
+import { useBodyScrollLock } from '@/composables/useBodyScrollLock'
 import { FRONT_NAV_ITEMS } from '@/modules/registry'
 import { useAuthStore } from '@/stores/auth'
 import { useKanbanniangStore } from '@/stores/kanbanniang'
@@ -31,6 +32,8 @@ const isAdmin = computed(() => auth.user?.role_codes.includes('admin'))
 const settings = ref<PublicSettings | null>(null)
 /** 移动端导航面板是否展开 */
 const navOpen = ref(false)
+
+useBodyScrollLock(navOpen)
 
 /** 页脚配置(footer 模块): 版权文案, 网站链接与备案信息都在这里 */
 const footerConfig = computed(() => modules.moduleConfig('footer'))

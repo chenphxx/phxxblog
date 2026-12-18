@@ -9,6 +9,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { MediaItem } from '@/types'
+import { useBodyScrollLock } from '@/composables/useBodyScrollLock'
 import { MAX_TEXT_PREVIEW, previewKind } from '@/utils/mediaPreview'
 import { formatFileSize } from '@/utils/format'
 
@@ -30,6 +31,8 @@ const emit = defineEmits<
 
 const current = computed(() => (props.index === null ? null : (props.items[props.index] ?? null)))
 const kind = computed(() => (current.value ? previewKind(current.value) : 'unsupported'))
+
+useBodyScrollLock(() => current.value !== null)
 
 /** 图片默认适应窗口, 需要看细节时可切到原始大小(超出部分滚动查看) */
 const actualSize = ref(false)
@@ -224,6 +227,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, { capture
     justify-content: center;
     padding: 3vh 3vw;
     background: rgba(0, 0, 0, 0.85);
+    overscroll-behavior: contain;
 }
 
 .viewer-panel
@@ -282,6 +286,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, { capture
     align-items: center;
     justify-content: center;
     overflow: auto;
+    overscroll-behavior: contain;
     padding: 12px;
     background: var(--code-bg);
 }
@@ -352,6 +357,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, { capture
     margin: 0;
     padding: 14px 16px;
     overflow: auto;
+    overscroll-behavior: contain;
     background: var(--card-bg);
     color: var(--text);
     font-family: var(--font-mono);

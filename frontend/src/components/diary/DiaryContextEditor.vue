@@ -10,9 +10,6 @@ import type
     DiaryWeather,
 } from '@/types'
 import { DIARY_WEATHER_OPTIONS } from '@/utils/diaryContext'
-import { useSelectPopperWheel } from '@/composables/useSelectPopperWheel'
-
-useSelectPopperWheel()
 
 const props = defineProps<
 {
