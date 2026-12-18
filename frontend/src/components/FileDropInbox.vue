@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, Iphone, Refresh } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import FileDropItemCard from '@/components/FileDropItem.vue'
 import FileDropPairDialog from '@/components/FileDropPairDialog.vue'
 import MediaPreview from '@/components/MediaPreview.vue'
@@ -121,17 +121,6 @@ async function revokePairing(pairingId?: number)
 
 async function removeFile(item: FileDropItem)
 {
-    try
-    {
-        await ElMessageBox.confirm(
-            '只会移除这条收件箱记录, 不会删除媒体文件, 也不会影响文章里已经插入的链接。',
-            '移除收件箱记录',
-            { type: 'info', confirmButtonText: '移除' },
-        )
-    } catch
-    {
-        return
-    }
     try
     {
         await fileDrop.removeFile(item)
