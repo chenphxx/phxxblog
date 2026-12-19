@@ -125,6 +125,34 @@
     min-width: 0;
 }
 
+/*
+ * 主导航与右侧辅助导航采用胶囊式分段控件: 主题色轨道内用高对比滑块表示当前页面
+ * 轨道, 文字, 选中态与阴影全部取自主题令牌, 随配色与深浅模式自动适配
+ */
+.app-nav-primary,
+.app-nav-secondary
+{
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid color-mix(in srgb, var(--primary) 12%, var(--border));
+    border-radius: 18px;
+    background: var(--primary-weak);
+    box-shadow:
+        0 12px 30px -18px var(--ring),
+        inset 0 1px 0 color-mix(in srgb, var(--card-bg) 55%, transparent);
+}
+
+.app-nav-primary
+{
+    flex: 1 0 auto;
+    max-width: 520px;
+}
+
+.app-nav-secondary
+{
+    flex: 0 0 auto;
+}
+
 .app-nav a
 {
     display: flex;
@@ -156,6 +184,48 @@
     box-shadow:
         0 1px 2px rgba(17, 17, 17, 0.04),
         0 10px 24px -18px rgba(17, 17, 17, 0.4);
+}
+
+.app-nav-primary a,
+.app-nav-secondary a
+{
+    height: 42px;
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 0 14px;
+    border-radius: 14px;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 650;
+}
+
+.app-nav-primary a:hover,
+.app-nav-secondary a:hover
+{
+    background: color-mix(in srgb, var(--primary) 9%, transparent);
+    color: var(--text);
+}
+
+.app-nav-primary a.router-link-active,
+.app-nav-secondary a.router-link-active
+{
+    background: var(--primary);
+    color: var(--on-primary);
+    box-shadow:
+        0 1px 2px color-mix(in srgb, var(--primary) 24%, transparent),
+        0 9px 18px -12px var(--ring);
+}
+
+.app-nav-primary a:focus-visible,
+.app-nav-secondary a:focus-visible
+{
+    outline-color: var(--primary);
+    outline-offset: 2px;
+}
+
+.app-nav-primary .nav-icon
+{
+    display: none;
 }
 
 .app-nav .nav-icon
@@ -247,6 +317,83 @@
     }
 }
 
+/* 桌面端工具区独立成第二个胶囊分段组, 图标按钮与下拉触发器均为其中一段 */
+@media (min-width: 1241px)
+{
+    .app-nav-tools
+    {
+        flex: 0 0 auto;
+        gap: 4px;
+        flex-wrap: nowrap;
+        padding: 4px;
+        border: 1px solid color-mix(in srgb, var(--primary) 12%, var(--border));
+        border-radius: 18px;
+        background: var(--primary-weak);
+        box-shadow:
+            0 12px 30px -18px var(--ring),
+            inset 0 1px 0 color-mix(in srgb, var(--card-bg) 55%, transparent);
+    }
+
+    .app-header .app-nav-tools .theme-bar,
+    .app-header .app-nav-tools .kb-bar
+    {
+        gap: 4px;
+    }
+
+    .app-header .app-nav-tools .theme-picker,
+    .app-header .app-nav-tools .kb-picker
+    {
+        height: 42px;
+        padding: 0 14px;
+        border: 0;
+        border-radius: 14px;
+        background: transparent;
+        color: var(--muted);
+        box-shadow: none;
+    }
+
+    /*
+     * 展示看板娘后右侧需要额外分段; 此时两个选择器只保留图标与主题色点
+     * 避免主题名和形象名把主导航压出轨道, 同时让工具组宽度保持稳定
+     */
+    .app-header .app-nav-tools:has(.kb-picker) .theme-picker .picker-name,
+    .app-header .app-nav-tools:has(.kb-picker) .kb-picker .picker-name
+    {
+        display: none;
+    }
+
+    .app-header .app-nav-tools .theme-bar > .el-button.is-circle,
+    .app-header .app-nav-tools .kb-toggle
+    {
+        width: 42px;
+        height: 42px;
+        margin: 0;
+        border: 0;
+        border-radius: 14px;
+        background: transparent;
+        color: var(--muted);
+        box-shadow: none;
+    }
+
+    .app-header .app-nav-tools .theme-picker:hover,
+    .app-header .app-nav-tools .kb-picker:hover,
+    .app-header .app-nav-tools .theme-bar > .el-button.is-circle:hover,
+    .app-header .app-nav-tools .kb-toggle:hover
+    {
+        border-color: transparent;
+        background: color-mix(in srgb, var(--primary) 9%, transparent);
+        color: var(--text);
+    }
+
+    .app-header .app-nav-tools .theme-picker:focus-visible,
+    .app-header .app-nav-tools .kb-picker:focus-visible,
+    .app-header .app-nav-tools .theme-bar > .el-button.is-circle:focus-visible,
+    .app-header .app-nav-tools .kb-toggle:focus-visible
+    {
+        outline-color: var(--primary);
+    }
+}
+
 /* ---------- 主内容区 ---------- */
 .app-main
 {
@@ -323,10 +470,56 @@
         align-items: stretch;
     }
 
+    .app-nav-primary,
+    .app-nav-secondary
+    {
+        max-width: none;
+        gap: 2px;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+    }
+
     .app-nav a
     {
         width: 100%;
         height: 44px;
+    }
+
+    .app-nav-primary a,
+    .app-nav-secondary a
+    {
+        flex: none;
+        justify-content: flex-start;
+        padding: 0 11px;
+        border-radius: var(--radius-control);
+        color: var(--muted);
+        font-size: 13.5px;
+        font-weight: 500;
+    }
+
+    .app-nav-primary a:hover,
+    .app-nav-secondary a:hover
+    {
+        background: color-mix(in srgb, var(--card-bg) 72%, transparent);
+        color: var(--text);
+    }
+
+    .app-nav-primary a.router-link-active,
+    .app-nav-secondary a.router-link-active
+    {
+        background: var(--card-bg);
+        color: var(--text);
+        box-shadow:
+            0 1px 2px rgba(17, 17, 17, 0.04),
+            0 10px 24px -18px rgba(17, 17, 17, 0.4);
+    }
+
+    .app-nav-primary .nav-icon
+    {
+        display: inline-flex;
     }
 
     .app-nav-divider
