@@ -1,0 +1,1 @@
+import{$i as e,Fi as t,Wi as n}from"./api-C069LRXa.js";var r=0,i=``;function a(){r===0&&(i=document.body.style.overflow),r+=1,document.body.style.overflow=`hidden`}function o(){r!==0&&(--r,!(r>0)&&(document.body.style.overflow=i,i=``))}function s(r){let i=!1,s=t(()=>e(r),e=>{e!==i&&(i=e,i?a():o())},{immediate:!0,flush:`sync`});n(()=>{s(),i&&(i=!1,o())})}export{s as t};
