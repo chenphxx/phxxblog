@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowRight, Close, Search } from '@element-plus/icons-vue'
+import { Close, Search } from '@element-plus/icons-vue'
 import { contributionsApi, diaryApi } from '@/api'
 import type
 {
@@ -20,6 +20,7 @@ import MarkdownView from '@/components/MarkdownView.vue'
 import VditorEditor from '@/components/VditorEditor.vue'
 import ContributionsChart from '@/components/ContributionsChart.vue'
 import FileDropInbox from '@/components/FileDropInbox.vue'
+import YearTimelineNav from '@/components/YearTimelineNav.vue'
 import DiaryContextBadges from '@/components/diary/DiaryContextBadges.vue'
 import DiaryContextEditor from '@/components/diary/DiaryContextEditor.vue'
 import DiaryQuickAddDialog from '@/components/diary/DiaryQuickAddDialog.vue'
@@ -56,7 +57,6 @@ const locationFilter = ref<string[]>([])
 const FILTER_WITHOUT_STATUS = ' __diary_filter_without_status__ '
 const FILTER_WITHOUT_WEATHER = ' __diary_filter_without_weather__ '
 const FILTER_WITHOUT_LOCATION = ' __diary_filter_without_location__ '
-const collapsedYears = ref<string[]>([])
 const form = ref<DiaryPayload>(
 {
     content_md: '',
@@ -451,41 +451,34 @@ interface DiaryYearGroup
 {
     year: string
     months: string[]
-    count: number
 }
 
-/** 按年份二次分组, 生成侧边栏锚点与年度计数 */
+/** 按年份二次分组, 供左侧时间轴与正文使用 */
 const yearGroups = computed(() =>
 {
     const map = new Map<string, DiaryYearGroup>()
-    for (const [month, entries] of groupsList.value)
+    for (const [month] of groupsList.value)
     {
         const year = month.slice(0, 4)
-        const group = map.get(year) ?? { year, months: [], count: 0 }
+        const group = map.get(year) ?? { year, months: [] }
         group.months.push(month)
-        group.count += entries.length
         map.set(year, group)
     }
     return Array.from(map.values())
 })
 
-function isYearCollapsed(year: string): boolean
-{
-    return collapsedYears.value.includes(year)
-}
-
-function expandYear(year: string)
-{
-    if (!isYearCollapsed(year)) return
-    collapsedYears.value = collapsedYears.value.filter((item) => item !== year)
-}
-
-function toggleYear(year: string)
-{
-    collapsedYears.value = isYearCollapsed(year)
-        ? collapsedYears.value.filter((item) => item !== year)
-        : [...collapsedYears.value, year]
-}
+/** 左侧时间轴与归档页共用同一份展示结构 */
+const timelineYears = computed(() =>
+    yearGroups.value.map((group) => ({
+        year: group.year,
+        targetId: `diary-${group.year}`,
+        months: group.months.map((month) => ({
+            key: month,
+            label: `${Number(month.slice(5, 7))} 月 (${(groups.value.get(month) || []).length})`,
+            targetId: `diary-${month}`,
+        })),
+    })),
+)
 
 /**
  * @brief 根据内容区宽度计算瀑布流列数
@@ -555,23 +548,6 @@ async function observeMasonryCards()
     scheduleMasonryLayout()
 }
 
-function scrollToId(id: string)
-{
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
-
-function scrollToYear(year: string)
-{
-    expandYear(year)
-    void nextTick(() => scrollToId(`diary-${year}`))
-}
-
-function scrollToMonth(month: string)
-{
-    expandYear(month.slice(0, 4))
-    void nextTick(() => scrollToId(`diary-${month}`))
-}
-
 async function load()
 {
     loading.value = true
@@ -609,7 +585,7 @@ async function loadContributions()
 }
 
 watch(contributionYear, loadContributions)
-watch([groupsList, collapsedYears], observeMasonryCards, { flush: 'post' })
+watch(groupsList, observeMasonryCards, { flush: 'post' })
 
 function contextFromEntry(entry?: DiaryEntry): DiaryContextValue
 {
@@ -1046,48 +1022,12 @@ onBeforeUnmount(() =>
 
         <!-- 按年份和月份分组的日记卡片 -->
         <div class="diary-body">
-            <aside class="diary-nav" aria-label="日记时间导航">
-                <div v-for="group in yearGroups" :key="group.year" class="nav-year">
-                    <div class="nav-year-row">
-                        <button
-                            type="button"
-                            class="nav-toggle"
-                            :class="{ 'is-expanded': !isYearCollapsed(group.year) }"
-                            :aria-expanded="!isYearCollapsed(group.year)"
-                            :aria-controls="`diary-year-${group.year}`"
-                            :aria-label="`${isYearCollapsed(group.year) ? '展开' : '收起'} ${group.year} 年`"
-                            @click="toggleYear(group.year)"
-                        >
-                            <el-icon><ArrowRight /></el-icon>
-                        </button>
-                        <a href="#" class="nav-year-title" @click.prevent="scrollToYear(group.year)">
-                            {{ group.year }}
-                        </a>
-                        <span class="nav-count">{{ group.count }} 条</span>
-                    </div>
-                    <div v-show="!isYearCollapsed(group.year)" class="nav-months">
-                        <div v-for="month in group.months" :key="month" class="nav-month-row">
-                            <a
-                                href="#"
-                                class="nav-month"
-                                @click.prevent="scrollToMonth(month)"
-                            >
-                                {{ Number(month.slice(5, 7)) }} 月
-                            </a>
-                            <span class="nav-month-count">{{ (groups.get(month) || []).length }} 条</span>
-                        </div>
-                    </div>
-                </div>
-            </aside>
+            <YearTimelineNav :items="timelineYears" id-prefix="diary" aria-label="日记时间导航" />
 
             <main ref="diaryMainRef" class="diary-main">
                 <template v-for="group in yearGroups" :key="group.year">
                     <h2 :id="`diary-${group.year}`" class="year-title">{{ group.year }}</h2>
-                    <div
-                        v-show="!isYearCollapsed(group.year)"
-                        :id="`diary-year-${group.year}`"
-                        class="year-months"
-                    >
+                    <div class="year-months">
                         <div v-for="month in group.months" :key="month" class="month-block">
                             <div class="month-heading">
                                 <h3 :id="`diary-${month}`" class="month-title">
@@ -1422,106 +1362,6 @@ onBeforeUnmount(() =>
     gap: 12px;
     align-items: start;
     margin-top: 20px;
-}
-.diary-nav
-{
-    position: sticky;
-    top: var(--space-6);
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-    max-height: calc(100vh - var(--space-12));
-    overflow-y: auto;
-}
-.nav-year
-{
-    min-width: 0;
-}
-.nav-year-row
-{
-    display: grid;
-    grid-template-columns: 18px 38px 42px;
-    min-width: 0;
-    align-items: center;
-    gap: 4px;
-}
-.nav-month-row
-{
-    display: grid;
-    grid-template-columns: 38px 42px;
-    min-width: 0;
-    align-items: center;
-    gap: 4px;
-}
-.nav-year-title
-{
-    min-width: 0;
-    color: var(--text);
-    font-size: 14px;
-    font-weight: 600;
-    white-space: nowrap;
-}
-.nav-toggle
-{
-    display: inline-flex;
-    width: 18px;
-    height: 22px;
-    flex: 0 0 18px;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-chip);
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-}
-.nav-toggle .el-icon
-{
-    font-size: 11px;
-    transition: transform var(--dur) var(--ease);
-}
-.nav-toggle.is-expanded .el-icon
-{
-    transform: rotate(90deg);
-}
-.nav-toggle:hover
-{
-    background: color-mix(in srgb, var(--primary) 8%, transparent);
-    color: var(--link);
-}
-.nav-count,
-.nav-month-count
-{
-    color: color-mix(in srgb, var(--muted) 86%, transparent);
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-    font-size: 10.5px;
-    line-height: 1;
-    text-align: right;
-    white-space: nowrap;
-}
-.nav-months
-{
-    display: grid;
-    gap: 1px;
-    margin: 3px 0 0 9px;
-    padding-left: 12px;
-    border-left: 1px solid var(--border);
-}
-.nav-month
-{
-    min-width: 0;
-    padding: 3px 0;
-    color: var(--muted);
-    font-size: 12.5px;
-    white-space: nowrap;
-}
-.nav-month:hover,
-.nav-year-title:hover
-{
-    color: var(--link);
-    text-decoration: none;
 }
 .diary-main
 {
@@ -2030,14 +1870,6 @@ onBeforeUnmount(() =>
     {
         grid-template-columns: 1fr;
         gap: var(--space-6);
-    }
-    .diary-nav
-    {
-        position: static;
-        flex-direction: row;
-        flex-wrap: wrap;
-        gap: var(--space-2) var(--space-5);
-        max-height: none;
     }
 }
 @media (max-width: 600px)

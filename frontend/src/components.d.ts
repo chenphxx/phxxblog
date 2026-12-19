@@ -82,6 +82,7 @@ declare module 'vue' {
     MarkdownView: typeof import('./components/MarkdownView.vue')['default']
     MediaPreview: typeof import('./components/MediaPreview.vue')['default']
     MetaIcon: typeof import('./components/MetaIcon.vue')['default']
+    ModuleIllustration: typeof import('./components/admin/ModuleIllustration.vue')['default']
     PostAdjacentNav: typeof import('./components/post/PostAdjacentNav.vue')['default']
     PostCard: typeof import('./components/PostCard.vue')['default']
     PostFormFields: typeof import('./components/PostFormFields.vue')['default']
@@ -93,6 +94,7 @@ declare module 'vue' {
     ThemeToggle: typeof import('./components/ThemeToggle.vue')['default']
     TrendChart: typeof import('./components/TrendChart.vue')['default']
     VditorEditor: typeof import('./components/VditorEditor.vue')['default']
+    YearTimelineNav: typeof import('./components/YearTimelineNav.vue')['default']
   }
   export interface GlobalDirectives {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { postApi } from '@/api'
 import type { ArchiveGroup } from '@/types'
+import YearTimelineNav from '@/components/YearTimelineNav.vue'
 import { formatDate } from '@/utils/datetime'
 
 /**
@@ -34,16 +35,23 @@ function anchor(year: number, month: number)
     return `archive-${year}-${String(month).padStart(2, '0')}`
 }
 
+/** 左侧时间轴与日记页共用同一份展示结构 */
+const timelineYears = computed(() =>
+    yearGroups.value.map(([year, months]) => ({
+        year,
+        targetId: `archive-${year}`,
+        months: months.map((month) => ({
+            key: month.month,
+            label: `${month.month} 月 (${month.count})`,
+            targetId: anchor(year, month.month),
+        })),
+    })),
+)
+
 /** 行首日期只显示 MM.DD, 年份由分组标题承担 */
 function shortDate(value?: string | null)
 {
     return formatDate(value).slice(5).replace('-', '.')
-}
-
-/** 修复 hash 路由下锚点跳转: 使用滚动而非 location.hash */
-function scrollToId(id: string)
-{
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 onMounted(async () =>
@@ -68,21 +76,7 @@ onMounted(async () =>
         </div>
 
         <div class="archive-body">
-            <!-- 年份/月份锚点: 轻量列表, 不占用卡片外观 -->
-            <aside class="archive-nav" aria-label="归档导航">
-                <div v-for="[year, months] in yearGroups" :key="year" class="nav-year">
-                    <a href="#" class="nav-year-title" @click.prevent="scrollToId(`archive-${year}`)">{{ year }}</a>
-                    <a
-                        v-for="month in months"
-                        :key="month.month"
-                        class="nav-month"
-                        href="#"
-                        @click.prevent="scrollToId(anchor(year, month.month))"
-                    >
-                        {{ month.month }} 月 ({{ month.count }})
-                    </a>
-                </div>
-            </aside>
+            <YearTimelineNav :items="timelineYears" id-prefix="archive" aria-label="归档导航" />
 
             <main class="archive-main">
                 <section v-for="[year, months] in yearGroups" :key="year" class="panel archive-year">
@@ -118,42 +112,6 @@ onMounted(async () =>
     grid-template-columns: 180px minmax(0, 1fr);
     gap: var(--space-8);
     align-items: start;
-}
-
-.archive-nav
-{
-    position: sticky;
-    top: var(--space-6);
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-    max-height: calc(100vh - var(--space-12));
-    overflow-y: auto;
-}
-
-.nav-year-title
-{
-    display: block;
-    margin-bottom: 4px;
-    color: var(--text);
-    font-size: 14px;
-    font-weight: 600;
-}
-
-.nav-month
-{
-    display: block;
-    padding: 3px 0 3px 12px;
-    border-left: 1px solid var(--border);
-    color: var(--muted);
-    font-size: 12.5px;
-}
-
-.nav-month:hover,
-.nav-year-title:hover
-{
-    color: var(--link);
-    text-decoration: none;
 }
 
 .archive-main
@@ -272,12 +230,6 @@ onMounted(async () =>
     {
         grid-template-columns: minmax(0, 1fr);
         gap: var(--space-6);
-    }
-
-    .archive-nav
-    {
-        position: static;
-        max-height: none;
     }
 }
 </style>
